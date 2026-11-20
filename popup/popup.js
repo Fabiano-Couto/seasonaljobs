@@ -18,7 +18,27 @@ document.addEventListener('DOMContentLoaded', () => {
   const checkNowBtn = document.getElementById('check-now-btn');
   const keywordHint = document.getElementById('keyword-hint');
 
+  const newJobsSection = document.getElementById('new-jobs-section');
+  const newJobsTitle = document.getElementById('new-jobs-title');
+  const newJobsHint = document.getElementById('new-jobs-hint');
+  const newJobsList = document.getElementById('new-jobs-list');
+  const openJobsTabBtn = document.getElementById('open-jobs-tab-btn');
+  const clearJobsBtn = document.getElementById('clear-jobs-btn');
+
+  const isJobsView = typeof location !== 'undefined' && new URLSearchParams(location.search).get('view') === 'jobs';
+  if (isJobsView) {
+    document.body.classList.add('jobs-view');
+  }
+
   let activeKeyword = null;
+
+  openJobsTabBtn.addEventListener('click', () => {
+    chrome.tabs.create({ url: chrome.runtime.getURL('popup/popup.html?view=jobs') });
+  });
+
+  clearJobsBtn.addEventListener('click', () => {
+    chrome.storage.local.set({ newJobs: [] }, () => renderNewJobs([]));
+  });
 
   document.querySelectorAll('.site-link').forEach(link => {
     link.addEventListener('click', () => chrome.tabs.create({ url: link.dataset.url }));
@@ -33,16 +53,20 @@ document.addEventListener('DOMContentLoaded', () => {
     chrome.runtime.sendMessage({ type: 'checkNow' }, () => {
       checkNowBtn.disabled = false;
       checkNowBtn.classList.remove('spinning');
-      chrome.storage.local.get(['lastCheck'], (data) => renderLastCheck(data.lastCheck));
+      chrome.storage.local.get(['lastCheck', 'newJobs'], (data) => {
+        renderLastCheck(data.lastCheck);
+        renderNewJobs(data.newJobs);
+      });
     });
   });
 
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.lastCheck) renderLastCheck(changes.lastCheck.newValue);
+    if (changes.newJobs) renderNewJobs(changes.newJobs.newValue);
   });
 
   // Load saved data
-  chrome.storage.local.get(['keywordProfiles', 'resumeLink', 'emailClient', 'gmailAccount', 'isMonitorActive', 'monitorSites', 'lastCheck'], (data) => {
+  chrome.storage.local.get(['keywordProfiles', 'resumeLink', 'emailClient', 'gmailAccount', 'isMonitorActive', 'monitorSites', 'lastCheck', 'newJobs'], (data) => {
     const profiles = data.keywordProfiles || {};
 
     // Atualiza a lista
@@ -68,6 +92,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     updateKeywordHint();
     renderLastCheck(data.lastCheck);
+    renderNewJobs(data.newJobs);
   });
 
   // Salvar Resume Link
@@ -251,5 +276,79 @@ document.addEventListener('DOMContentLoaded', () => {
       statusText.textContent = 'Monitoramento Pausado';
       statusText.style.color = '#d83933';
     }
+  }
+
+  function renderNewJobs(jobs) {
+    const list = Array.isArray(jobs) ? jobs : [];
+    newJobsList.innerHTML = '';
+
+    if (!list.length) {
+      newJobsSection.classList.toggle('hidden', !isJobsView);
+      newJobsTitle.textContent = '🆕 Vagas Novas (0)';
+      newJobsHint.textContent = 'Nenhuma vaga nova acumulada no momento.';
+      clearJobsBtn.classList.add('hidden');
+      return;
+    }
+
+    newJobsSection.classList.remove('hidden');
+    clearJobsBtn.classList.remove('hidden');
+    const unreadCount = list.filter(j => !j.opened).length;
+    if (unreadCount === list.length) {
+      newJobsTitle.textContent = `🆕 Vagas Novas (${list.length})`;
+    } else if (unreadCount === 0) {
+      newJobsTitle.textContent = `🆕 Vagas Novas (${list.length} · todas abertas)`;
+    } else {
+      newJobsTitle.textContent = `🆕 Vagas Novas (${unreadCount} não ${unreadCount === 1 ? 'aberta' : 'abertas'} de ${list.length})`;
+    }
+    newJobsHint.textContent = 'Clique numa vaga para abrir o anúncio e aplicar.';
+
+    list.forEach(job => {
+      const li = document.createElement('li');
+      li.className = job.opened ? 'new-job-item opened' : 'new-job-item';
+      li.dataset.jobId = job.id;
+
+      const topRow = document.createElement('div');
+      topRow.className = 'new-job-top';
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'new-job-title';
+      titleSpan.textContent = job.title;
+
+      const badgeSpan = document.createElement('span');
+      badgeSpan.className = job.opened ? 'new-job-badge opened' : 'new-job-badge';
+      badgeSpan.textContent = job.opened ? '✓ Aberta' : 'Nova';
+
+      topRow.appendChild(titleSpan);
+      topRow.appendChild(badgeSpan);
+      li.appendChild(topRow);
+
+      const details = [job.company, job.location].filter(Boolean).join(' · ');
+      if (details) {
+        const detailDiv = document.createElement('div');
+        detailDiv.className = 'new-job-detail';
+        detailDiv.textContent = details;
+        li.appendChild(detailDiv);
+      }
+
+      const metaParts = [job.site];
+      if (job.keyword) metaParts.push(`busca "${job.keyword}"`);
+      const metaDiv = document.createElement('div');
+      metaDiv.className = 'new-job-meta';
+      metaDiv.textContent = metaParts.filter(Boolean).join(' · ');
+      li.appendChild(metaDiv);
+
+      li.onclick = () => openNewJob(job.id, job.url);
+      newJobsList.appendChild(li);
+    });
+  }
+
+  function openNewJob(jobId, url) {
+    chrome.storage.local.get({ newJobs: [] }, (data) => {
+      const updated = (data.newJobs || []).map(j => (j.id === jobId ? { ...j, opened: true } : j));
+      chrome.storage.local.set({ newJobs: updated }, () => {
+        renderNewJobs(updated);
+        chrome.tabs.create({ url });
+      });
+    });
   }
 });

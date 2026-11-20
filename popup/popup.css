@@ -309,3 +309,136 @@ input:checked + .slider:before {
 .slider.round:before {
   border-radius: 50%;
 }
+
+/* Lista de vagas novas (popup e aba dedicada ?view=jobs) */
+body.jobs-view {
+  width: auto;
+  max-width: 680px;
+  margin: 24px auto;
+  padding: 20px;
+}
+
+body.jobs-view .config-section,
+body.jobs-view #open-jobs-tab-btn {
+  display: none;
+}
+
+.new-jobs-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.new-jobs-header .section-title {
+  margin-bottom: 0;
+}
+
+.new-jobs-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.link-btn,
+.clear-btn {
+  border: 1px solid #ccc;
+  background: #f8f9fa;
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  color: #005ea2;
+  font-weight: 600;
+}
+
+.clear-btn {
+  color: #b52a25;
+}
+
+.link-btn:hover,
+.clear-btn:hover {
+  background: #e9ecef;
+}
+
+#new-jobs-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+body.jobs-view #new-jobs-list {
+  max-height: none;
+}
+
+.new-job-item {
+  background: #f0f7ff;
+  border: 1px solid #b8daff;
+  border-left: 4px solid #005ea2;
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.new-job-item:hover {
+  background: #e1effe;
+}
+
+.new-job-item.opened {
+  background: #f4f5f7;
+  border-color: #ddd;
+  border-left-color: #adb5bd;
+}
+
+.new-job-item.opened:hover {
+  background: #e9ecef;
+}
+
+.new-job-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.new-job-title {
+  font-size: 13px;
+  font-weight: bold;
+  color: #112e51;
+}
+
+.new-job-item.opened .new-job-title {
+  color: #555;
+  font-weight: 600;
+}
+
+.new-job-badge {
+  font-size: 10px;
+  font-weight: bold;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: #005ea2;
+  color: white;
+  white-space: nowrap;
+}
+
+.new-job-badge.opened {
+  background: #dee2e6;
+  color: #555;
+}
+
+.new-job-detail {
+  font-size: 12px;
+  color: #333;
+  margin-top: 3px;
+}
+
+.new-job-meta {
+  font-size: 11px;
+  color: #666;
+  margin-top: 2px;
+}

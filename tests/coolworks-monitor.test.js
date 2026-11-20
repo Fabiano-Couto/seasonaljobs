@@ -301,15 +301,18 @@ test('instalação nova: os dois sites ligados e o histórico de vagas vistas ze
   assert.equal(JSON.stringify([bg.store.seenJobs, bg.store.cwSeen, bg.store.cwSeeded]), '[[],[],false]');
 });
 
-// ---------- Aviso-resumo (pedido do usuário, 10/11/2026) ----------
-// Muitas vagas novas de uma vez (dias com o computador desligado, site religado) viravam um aviso por vaga, cada um
-// esperando clique. Decisão do usuário: até 5 por site, um aviso por vaga; acima de 5, um aviso só, que abre o site.
+// ---------- Aviso-resumo e lista de vagas novas (10/11/2026 e 20/11/2026) ----------
+// Defeito (20/11/2026): quando chegavam mais de 5 vagas novas (ex.: 18 vagas no SeasonalJobs após período desligado),
+// o clique no aviso-resumo abria só a capa do site (seasonaljobs.dol.gov) e o usuário não tinha como saber quais
+// vagas surgiram nem escolher qual abrir para aplicar. Agora toda vaga nova fica acumulada em newJobs no storage e o
+// aviso-resumo abre a tela de vagas novas da extensão (popup/popup.html?view=jobs).
 
+const JOBS_VIEW = 'chrome-extension://teste/popup/popup.html?view=jobs';
 const postNumber = (n, title) => REAL_POST.replaceAll('83520', String(99000 + n)).replace('F&amp;B Supervisor', title);
 const withPosts = (count) => INTL.replace(REAL_POST,
   Array.from({ length: count }, (_, i) => postNumber(i + 1, `Vaga ${i + 1}`)).join('\n') + '\n' + REAL_POST);
 
-test('CoolWorks: 6 vagas novas de uma vez viram um aviso-resumo que abre a página J1/H2B', async () => {
+test('CoolWorks: 6 vagas novas de uma vez são salvas em newJobs e o aviso-resumo abre a tela de vagas novas', async () => {
   const bg = loadBackground({ [INTL_URL]: INTL, [ISLAND_URL]: ISLAND, [HAMPTON_URL]: HAMPTON });
   await bg.ctx.checkNewJobs();
   bg.pages[INTL_URL] = withPosts(6);
@@ -318,8 +321,20 @@ test('CoolWorks: 6 vagas novas de uma vez viram um aviso-resumo que abre a pági
   assert.deepEqual(bg.notifications.map(n => `${n.title} | ${n.message}`), [
     '6 vagas novas — CoolWorks J1/H2B | Vaga 1, Vaga 2, Vaga 3 e mais 3'
   ]);
+  assert.equal(bg.store.newJobs.length, 6);
+  assert.deepEqual({ ...bg.store.newJobs[0] }, {
+    id: 'cw-/yellowstone-club/highlighted-job/99001-f-and-b-supervisor-9',
+    url: 'https://www.coolworks.com/yellowstone-club/highlighted-job/99001-f-and-b-supervisor-9',
+    title: 'Vaga 1',
+    company: 'Yellowstone Club',
+    location: 'Big Sky, Montana',
+    keyword: '',
+    site: 'CoolWorks J1/H2B',
+    foundAt: bg.store.newJobs[0].foundAt,
+    opened: false
+  });
   bg.clickListeners[0](bg.notifications[0].id);
-  assert.deepEqual(bg.opened, [INTL_URL]);
+  assert.deepEqual(bg.opened, [JOBS_VIEW]);
 });
 
 test('CoolWorks: 5 vagas novas de uma vez continuam um aviso por vaga', async () => {
@@ -330,18 +345,107 @@ test('CoolWorks: 5 vagas novas de uma vez continuam um aviso por vaga', async ()
   assert.deepEqual(titles(bg.notifications), [1, 2, 3, 4, 5].map(n => `Nova vaga J1/H2B: Vaga ${n}`));
 });
 
-test('SeasonalJobs: 6 vagas novas de uma vez viram um aviso-resumo que abre o site', async () => {
+test('SeasonalJobs: 6 vagas novas de uma vez são salvas em newJobs e o aviso-resumo abre a tela de vagas novas', async () => {
   const API = 'https://api.seasonaljobs.dol.gov/datahub/search?api-version=2020-06-30';
   const job = (n, title) => ({ case_number: `H-400-00000-00000${n}`, job_title: title, employer_business_name: 'Acme Resort', worksite_city: 'Aspen', worksite_state: 'CO' });
   const bg = loadBackground({ [API]: { json: { value: [job(1, 'Cook 1'), job(2, 'Cook 2')] } } },
     { monitorSites: { seasonaljobs: true, coolworks: false }, keywordProfiles: { 'Cook': 'x' } });
   await bg.ctx.checkNewJobs();
+  assert.equal(bg.store.newJobs, undefined, 'busca inicial (baseline) não pode encher a lista de vagas novas');
+
   bg.pages[API] = { json: { value: [3, 4, 5, 6, 7, 8].map(n => job(n, `Cook ${n}`)).concat([job(1, 'Cook 1'), job(2, 'Cook 2')]) } };
   const result = await bg.ctx.checkNewJobs();
   assert.equal(result.newCount, 6);
   assert.deepEqual(bg.notifications.map(n => `${n.title} | ${n.message}`), [
     '6 vagas novas — SeasonalJobs | Cook 3, Cook 4, Cook 5 e mais 3'
   ]);
+  assert.equal(bg.store.newJobs.length, 6);
+  assert.deepEqual({ ...bg.store.newJobs[0] }, {
+    id: 'job-H-400-00000-000003',
+    url: 'https://seasonaljobs.dol.gov/jobs/H-400-00000-000003',
+    title: 'Cook 3',
+    company: 'Acme Resort',
+    location: 'Aspen, CO',
+    keyword: 'Cook',
+    site: 'SeasonalJobs',
+    foundAt: bg.store.newJobs[0].foundAt,
+    opened: false
+  });
   bg.clickListeners[0](bg.notifications[0].id);
-  assert.deepEqual(bg.opened, ['https://seasonaljobs.dol.gov/']);
+  assert.deepEqual(bg.opened, [JOBS_VIEW]);
+});
+
+test('vagas novas acumulam entre verificações com as mais recentes no topo, respeitam o limite de 100 e verificação sem novidade não apaga a lista', async () => {
+  const API = 'https://api.seasonaljobs.dol.gov/datahub/search?api-version=2020-06-30';
+  const job = (n, title) => ({ case_number: `H-400-00000-${String(n).padStart(6, '0')}`, job_title: title, employer_business_name: 'Acme Resort', worksite_city: 'Aspen', worksite_state: 'CO' });
+  const existing = Array.from({ length: 99 }, (_, i) => ({
+    id: `job-old-${i}`, url: `https://seasonaljobs.dol.gov/jobs/old-${i}`, title: `Antiga ${i}`,
+    company: 'Hotel', location: 'Vail, CO', keyword: 'Cook', site: 'SeasonalJobs', foundAt: 1000, opened: i === 0
+  }));
+  const bg = loadBackground({ [API]: { json: { value: [job(1, 'Cook 1')] } } },
+    { monitorSites: { seasonaljobs: true, coolworks: false }, keywordProfiles: { 'Cook': 'x' }, seenJobs: ['H-400-00000-000001'], seededKeywords: ['Cook'], newJobs: existing });
+
+  bg.pages[API] = { json: { value: [job(2, 'Cook 2'), job(3, 'Cook 3'), job(1, 'Cook 1')] } };
+  await bg.ctx.checkNewJobs();
+  assert.equal(bg.store.newJobs.length, 100);
+  assert.deepEqual(Array.from(bg.store.newJobs.slice(0, 3), j => j.title), ['Cook 2', 'Cook 3', 'Antiga 0']);
+  assert.equal(bg.store.newJobs[2].opened, true);
+  assert.equal(bg.store.newJobs.some(j => j.id === 'job-old-98'), false, 'a 101ª vaga mais antiga tem de sair no corte de 100');
+
+  // Verificação seguinte sem vagas novas não pode sobrescrever o que o usuário marcou como aberto no popup
+  bg.store.newJobs[0].opened = true;
+  await bg.ctx.checkNewJobs();
+  assert.equal(bg.store.newJobs[0].opened, true);
+  assert.equal(bg.store.newJobs.length, 100);
+});
+
+test('clicar na notificação individual de uma vaga (SeasonalJobs ou CoolWorks) já marca a vaga como aberta na lista', async () => {
+  const bg = loadBackground({}, {
+    newJobs: [
+      { id: 'job-H-400-26260-242502', url: 'https://seasonaljobs.dol.gov/jobs/H-400-26260-242502', title: 'Line Cook', opened: false },
+      { id: 'cw-/resort/highlighted-job/1', url: 'https://www.coolworks.com/resort/highlighted-job/1', title: 'Server', opened: false }
+    ]
+  });
+  await bg.clickListeners[0]('job-H-400-26260-242502');
+  assert.deepEqual(bg.store.newJobs.map(j => j.opened), [true, false]);
+
+  await bg.clickListeners[0]('cw-/resort/highlighted-job/1');
+  assert.deepEqual(bg.store.newJobs.map(j => j.opened), [true, true]);
+});
+
+test('atualização que inaugura newJobs recupera as últimas 18 vagas do seenJobs para preencher a lista já na primeira verificação', async () => {
+  const seenJobs = Array.from({ length: 25 }, (_, i) => `H-400-${i + 1}`);
+  const bg = loadBackground({}, { monitorSites: { seasonaljobs: false, coolworks: false }, seenJobs });
+  await bg.installedListeners[0]({ reason: 'update' });
+  assert.equal(bg.store.seenJobs.length, 7);
+  assert.deepEqual(Array.from(bg.store.seenJobs), ['H-400-1', 'H-400-2', 'H-400-3', 'H-400-4', 'H-400-5', 'H-400-6', 'H-400-7']);
+  assert.deepEqual(Array.from(bg.store.newJobs), []);
+});
+
+test('marcar vaga como aberta enquanto outro site ainda está buscando não é desfeito quando a segunda busca termina', async () => {
+  const API = 'https://api.seasonaljobs.dol.gov/datahub/search?api-version=2020-06-30';
+  const job = (n, title) => ({ case_number: `H-400-00000-00000${n}`, job_title: title, employer_business_name: 'Acme Resort', worksite_city: 'Aspen', worksite_state: 'CO' });
+  const bg = loadBackground(
+    { [API]: { json: { value: [job(1, 'Cook 1')] } }, [INTL_URL]: INTL, [ISLAND_URL]: ISLAND, [HAMPTON_URL]: HAMPTON },
+    { monitorSites: { seasonaljobs: true, coolworks: true }, keywordProfiles: { 'Cook': 'x' } }
+  );
+  await bg.ctx.checkNewJobs();
+
+  // Na verificação seguinte, SeasonalJobs acha Cook 2 e dispara a notificação; quando o fetch da CoolWorks começa,
+  // o usuário clica na notificação de Cook 2 (marcando opened: true) antes de a CoolWorks terminar com Vaga 1.
+  bg.pages[API] = { json: { value: [job(2, 'Cook 2'), job(1, 'Cook 1')] } };
+  bg.pages[INTL_URL] = withNewPost(newPost('Vaga CW'));
+  const originalFetch = bg.ctx.fetch;
+  bg.ctx.fetch = async (url, options) => {
+    if (url === INTL_URL) {
+      await bg.clickListeners[0]('job-H-400-00000-000002');
+    }
+    return originalFetch(url, options);
+  };
+
+  await bg.ctx.checkNewJobs();
+  assert.deepEqual(Array.from(bg.store.newJobs, j => `${j.title}:${j.opened}`), [
+    'Vaga CW:false',
+    'Cook 2:true'
+  ]);
 });

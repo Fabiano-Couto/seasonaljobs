@@ -7,9 +7,11 @@ const COOLWORKS_INTL_URL = `${COOLWORKS_URL}/international-job-seekers`;
 const CHECK_INTERVAL_MINUTES = 5;
 const MAX_SEEN_JOBS = 2000;
 const MAX_SEEN_COOLWORKS = 1000;
+const MAX_NEW_JOBS = 100;
 
 // Caminho absoluto: no service worker, 'icons/...' seria resolvido a partir de /background/
 const ICON_URL = chrome.runtime.getURL('icons/icon128.png');
+const JOBS_VIEW_URL = chrome.runtime.getURL('popup/popup.html?view=jobs');
 
 let isChecking = false;
 
@@ -27,7 +29,7 @@ function ensureAlarm() {
 }
 
 chrome.runtime.onInstalled.addListener(async (details) => {
-  const data = await chrome.storage.local.get(['isMonitorActive', 'monitorSites']);
+  const data = await chrome.storage.local.get(['isMonitorActive', 'monitorSites', 'newJobs', 'seenJobs']);
   // Os switches do popup nascem marcados; o storage precisa refletir isso desde o início
   if (data.monitorSites === undefined) {
     await chrome.storage.local.set({ monitorSites: resolveSites(data) });
@@ -37,7 +39,12 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   await chrome.storage.local.remove(['seenCoolworks', 'coolworksSeeded']);
   // Só zera o histórico numa instalação nova — num update/reload manteria as vagas já vistas
   if (details.reason === 'install') {
-    await chrome.storage.local.set({ seenJobs: [], seededKeywords: [], cwSeen: [], cwSeeded: false });
+    await chrome.storage.local.set({ seenJobs: [], seededKeywords: [], cwSeen: [], cwSeeded: false, newJobs: [] });
+  } else if (data.newJobs === undefined) {
+    // Na atualização que inaugura a lista de vagas novas, retira as últimas 18 vagas do seenJobs para que a
+    // verificação imediata recupere o último lote que tinha saído apenas no aviso-resumo sem lista.
+    const seenJobs = Array.isArray(data.seenJobs) ? data.seenJobs.slice(0, -18) : [];
+    await chrome.storage.local.set({ seenJobs, newJobs: [] });
   }
   ensureAlarm();
   checkNewJobs();
@@ -89,17 +96,41 @@ async function checkNewJobs() {
 
 // Muitas vagas novas de uma vez (dias com o computador desligado, site religado) viravam um aviso por vaga,
 // cada um esperando clique. Decisão do usuário (10/11/2026): até 5 por site, um por vaga; acima disso, um resumo.
+// Em 20/11/2026: toda vaga nova fica acumulada em newJobs e o resumo abre a lista de vagas novas da extensão.
 const SUMMARY_ABOVE = 5;
 
-// alerts: [{ id, title, message, name }] de um site; site: { label, url } para o resumo
+// Lê newJobs do storage só depois que os fetches de rede do site terminaram: evita sobrescrever uma vaga que o
+// usuário marcou como aberta (ou limpou) enquanto as requisições de outro site ainda estavam em andamento.
+async function appendNewJobs(alerts, siteLabel) {
+  const { newJobs } = await chrome.storage.local.get(['newJobs']);
+  const existing = Array.isArray(newJobs) ? newJobs : [];
+  const existingIds = new Set(existing.map(j => j.id));
+  const now = Date.now();
+  const added = alerts
+    .filter(a => !existingIds.has(a.id))
+    .map(a => ({
+      id: a.id,
+      url: a.url,
+      title: a.name,
+      company: a.company || '',
+      location: a.location || '',
+      keyword: a.keyword || '',
+      site: siteLabel,
+      foundAt: now,
+      opened: false
+    }));
+  return [...added, ...existing].slice(0, MAX_NEW_JOBS);
+}
+
+// alerts: [{ id, url, title, message, name, company, location, keyword }] de um site; site: { label }
 function deliverAlerts(alerts, site) {
   if (alerts.length <= SUMMARY_ABOVE) {
     alerts.forEach(a => notify(a.id, a.title, a.message));
     return;
   }
   const names = alerts.slice(0, 3).map(a => a.name).join(', ');
-  // O id leva o endereço a abrir: o service worker pode ter sido descarregado até o clique
-  notify(`url:${Date.now()}:${site.url}`, `${alerts.length} vagas novas — ${site.label}`, `${names} e mais ${alerts.length - 3}`);
+  // O id leva o endereço da tela de vagas novas: o service worker pode ter sido descarregado até o clique
+  notify(`url:${Date.now()}:${JOBS_VIEW_URL}`, `${alerts.length} vagas novas — ${site.label}`, `${names} e mais ${alerts.length - 3}`);
 }
 
 function notify(id, title, message) {
@@ -163,11 +194,16 @@ async function checkSeasonalJobs(keywords, data, errors) {
 
         const city = job.worksite_city || job.employer_city || '';
         const state = job.worksite_state || '';
+        const location = `${city}${state ? ', ' + state : ''}`;
         alerts.push({
           id: `job-${jobId}`,
+          url: `${SITE_URL}/jobs/${jobId}`,
           title: `Nova vaga: ${job.job_title}`,
-          message: `${job.employer_business_name || ''}\n${city}${state ? ', ' + state : ''} · busca "${keyword}"`,
-          name: job.job_title
+          message: `${job.employer_business_name || ''}\n${location} · busca "${keyword}"`,
+          name: job.job_title,
+          company: job.employer_business_name || '',
+          location,
+          keyword
         });
       }
 
@@ -183,8 +219,10 @@ async function checkSeasonalJobs(keywords, data, errors) {
     seenJobs = seenJobs.slice(seenJobs.length - MAX_SEEN_JOBS);
   }
 
-  await chrome.storage.local.set({ seenJobs, seededKeywords: [...seeded] });
-  deliverAlerts(alerts, { label: 'SeasonalJobs', url: `${SITE_URL}/` });
+  const toSave = { seenJobs, seededKeywords: [...seeded] };
+  if (alerts.length) toSave.newJobs = await appendNewJobs(alerts, 'SeasonalJobs');
+  await chrome.storage.local.set(toSave);
+  deliverAlerts(alerts, { label: 'SeasonalJobs' });
   return alerts.length;
 }
 
@@ -284,7 +322,8 @@ async function checkCoolworks(data, errors) {
   const alerts = [];
 
   // O id da notificação carrega o caminho da vaga: o service worker pode ter sido descarregado até o clique
-  const alert = (path, title, message, name) => alerts.push({ id: `cw-${path}`, title, message, name });
+  const alert = (path, title, message, name, company = '', location = '') =>
+    alerts.push({ id: `cw-${path}`, url: COOLWORKS_URL + path, title, message, name, company, location, keyword: '' });
 
   // Devolve se a chave já era conhecida e a põe no fim da lista: o corte do limite só tira o que saiu da página
   const markSeen = (key) => {
@@ -295,7 +334,7 @@ async function checkCoolworks(data, errors) {
 
   for (const post of page.posts) {
     if (markSeen(`post:${post.id}`) || isBaseline) continue;
-    alert(post.path, `Nova vaga J1/H2B: ${post.title}`, `${post.company}\n${post.location}`, post.title);
+    alert(post.path, `Nova vaga J1/H2B: ${post.title}`, `${post.company}\n${post.location}`, post.title, post.company, post.location);
   }
 
   // As empresas da página listam vagas no próprio perfil, que não aparecem na lista de vagas
@@ -313,7 +352,7 @@ async function checkCoolworks(data, errors) {
       // Empresa nova na página: um aviso só, em vez de um por vaga do perfil
       const count = openings === null ? 'veja as vagas no perfil'
         : openings.length === 1 ? '1 vaga no perfil' : `${openings.length} vagas no perfil`;
-      alert(`${profile.path}#job-openings`, `Nova empresa J1/H2B: ${profile.name}`, count, `${profile.name} (empresa nova)`);
+      alert(`${profile.path}#job-openings`, `Nova empresa J1/H2B: ${profile.name}`, count, `${profile.name} (empresa nova)`, profile.name, count);
     }
     if (openings === null) continue;
 
@@ -322,7 +361,7 @@ async function checkCoolworks(data, errors) {
     const listKnown = markSeen(`openings:${profile.path}`);
     for (const opening of openings) {
       if (markSeen(`opening:${opening.id}`) || isBaseline || !listKnown) continue;
-      alert(`${profile.path}#job_${opening.id}`, `Nova vaga J1/H2B: ${opening.title}`, profile.name, opening.title);
+      alert(`${profile.path}#job_${opening.id}`, `Nova vaga J1/H2B: ${opening.title}`, profile.name, opening.title, profile.name, '');
     }
   }
 
@@ -333,22 +372,34 @@ async function checkCoolworks(data, errors) {
 
   // Página lida = registro inicial feito. Um perfil que falhar não trava mais o monitor: as vagas dele são
   // registradas em silêncio quando voltar a responder (chave openings:<perfil>)
-  await chrome.storage.local.set({ cwSeen, cwSeeded: true });
-  deliverAlerts(alerts, { label: 'CoolWorks J1/H2B', url: COOLWORKS_INTL_URL });
+  const toSave = { cwSeen, cwSeeded: true };
+  if (alerts.length) toSave.newJobs = await appendNewJobs(alerts, 'CoolWorks J1/H2B');
+  await chrome.storage.local.set(toSave);
+  deliverAlerts(alerts, { label: 'CoolWorks J1/H2B' });
   return alerts.length;
 }
 
-// Quando clicar na notificação, abre a página da vaga
-chrome.notifications.onClicked.addListener((notificationId) => {
+async function markJobOpened(notificationId) {
+  const { newJobs } = await chrome.storage.local.get(['newJobs']);
+  if (!Array.isArray(newJobs)) return;
+  await chrome.storage.local.set({
+    newJobs: newJobs.map(j => (j.id === notificationId ? { ...j, opened: true } : j))
+  });
+}
+
+// Quando clicar na notificação, abre a página da vaga (ou a lista de vagas novas, no aviso-resumo)
+chrome.notifications.onClicked.addListener(async (notificationId) => {
   if (notificationId.startsWith('job-')) {
     const jobId = notificationId.replace('job-', '');
     chrome.tabs.create({ url: `${SITE_URL}/jobs/${jobId}` });
     chrome.notifications.clear(notificationId);
+    await markJobOpened(notificationId);
   } else if (notificationId.startsWith('cw-')) {
     chrome.tabs.create({ url: COOLWORKS_URL + notificationId.slice(3) });
     chrome.notifications.clear(notificationId);
+    await markJobOpened(notificationId);
   } else if (notificationId.startsWith('url:')) {
-    // Aviso-resumo: "url:<hora>:<endereço>" — o endereço tem ":" (https:), por isso o resto inteiro
+    // Aviso-resumo: "url:<hora>:<endereço>" — o endereço tem ":" (https: ou chrome-extension:), por isso o resto inteiro
     chrome.tabs.create({ url: notificationId.split(':').slice(2).join(':') });
     chrome.notifications.clear(notificationId);
   }

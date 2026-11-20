@@ -11,13 +11,25 @@
       <h2>🎯 Monitor de Vagas</h2>
     </div>
 
-    <div class="section">
+    <div class="section hidden" id="new-jobs-section">
+      <div class="new-jobs-header">
+        <label class="section-title" id="new-jobs-title">🆕 Vagas Novas</label>
+        <div class="new-jobs-actions">
+          <button id="open-jobs-tab-btn" class="link-btn" title="Abrir lista em uma aba do navegador">Abrir em aba ↗</button>
+          <button id="clear-jobs-btn" class="clear-btn" title="Limpar lista de vagas novas">Limpar</button>
+        </div>
+      </div>
+      <p class="help-text" id="new-jobs-hint">Clique numa vaga para abrir o anúncio e aplicar.</p>
+      <ul id="new-jobs-list"></ul>
+    </div>
+
+    <div class="section config-section">
       <label for="resume-link" class="section-title">🔗 Link do seu Currículo (G-Drive, LinkedIn):</label>
       <input type="url" id="resume-link" placeholder="https://drive.google.com/..." class="full-input">
       <p class="help-text">Será incluído automaticamente no final dos seus e-mails.</p>
     </div>
 
-    <div class="section">
+    <div class="section config-section">
       <label for="email-client" class="section-title">✉️ Enviar a candidatura pelo:</label>
       <select id="email-client" class="full-input">
         <option value="gmail">Gmail (abre numa aba do Chrome)</option>
@@ -29,7 +41,7 @@
       </div>
     </div>
 
-    <div class="section">
+    <div class="section config-section">
       <label class="section-title">🔍 Vagas Monitoradas:</label>
       <div class="input-group">
         <input type="text" id="keyword-input" placeholder="Nova palavra-chave (ex: Line Cook)">
@@ -39,7 +51,7 @@
       <p class="help-text" id="keyword-hint">Clique numa vaga para editar a mensagem de e-mail.</p>
     </div>
 
-    <div class="section template-section hidden" id="template-section">
+    <div class="section template-section config-section hidden" id="template-section">
       <div class="template-header">
         <label class="section-title">✉️ Mensagem para: <span id="current-keyword-label"></span></label>
         <button id="close-template-btn" class="close-btn" title="Fechar">✕</button>
@@ -48,7 +60,7 @@
       <div id="save-status">Salvo automaticamente</div>
     </div>
 
-    <div class="section">
+    <div class="section config-section">
       <label class="section-title">🌐 Sites monitorados:</label>
       <div class="site-row">
         <button class="site-link" data-url="https://seasonaljobs.dol.gov/" title="Abrir seasonaljobs.dol.gov">SeasonalJobs (DOL) ↗</button>
