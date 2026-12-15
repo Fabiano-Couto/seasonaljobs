@@ -1,0 +1,100 @@
+{
+  "name": "Alex Example",
+  "education": "High School Diploma – Example High School",
+  "socialMedia": [
+    "LinkedIn: https://www.linkedin.com/in/example",
+    "Website: https://example.com"
+  ],
+  "letter": [
+    "Dear [Company Name] Hiring Team,",
+    "I am writing to apply for the [Job Title] position [In State]. [Intro]",
+    "[Skills] [Extras]",
+    "[Requirements]",
+    "Thank you for your time and consideration.",
+    "Best regards,\n[Name]"
+  ],
+  "extrasSentence": "The job also includes [List], and I am ready to do that work the way your team does it.",
+  "requirementsSentence": "I have read the requirements in your posting and I am ready for [List].",
+  "skills": {
+    "property": [
+      {
+        "phrase": "lawn care",
+        "adTerms": [
+          "mow",
+          "lawn"
+        ]
+      },
+      {
+        "phrase": "hedge trimming",
+        "adTerms": [
+          "trim",
+          "prun",
+          "shrub"
+        ]
+      },
+      {
+        "phrase": "basic repairs",
+        "adTerms": [
+          "repair",
+          "plumb"
+        ]
+      },
+      {
+        "phrase": "safe use of power tools",
+        "adTerms": [
+          "tool",
+          "equipment"
+        ]
+      }
+    ],
+    "kitchen": [
+      {
+        "phrase": "running the grill station",
+        "adTerms": [
+          "grill",
+          "cook"
+        ]
+      },
+      {
+        "phrase": "keeping the kitchen clean",
+        "adTerms": [
+          "clean",
+          "sanit"
+        ]
+      }
+    ]
+  },
+  "jobTypes": {
+    "landscaping": {
+      "intro": "I have 2 years of groundskeeping experience at Example Park.",
+      "skills": "property",
+      "skillsSentence": "In that role I handled [List].",
+      "experiences": [
+        "park",
+        "diner"
+      ]
+    },
+    "food": {
+      "intro": "I have 1 year of experience as a cook at Example Diner.",
+      "skills": "kitchen",
+      "skillsSentence": "That job meant [List].",
+      "experiences": [
+        "diner",
+        "park"
+      ]
+    },
+    "general": {
+      "intro": "I have 3 years of hands-on work experience.",
+      "skills": "property",
+      "skillsSentence": "My work included [List].",
+      "experiences": [
+        "park",
+        "diner"
+      ]
+    }
+  },
+  "experiences": {
+    "park": "Groundskeeper – Example Park | 2 years\nLawns, hedges and basic repairs.",
+    "diner": "Cook – Example Diner | 1 year\nGrill station."
+  }
+}

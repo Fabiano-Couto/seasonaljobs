@@ -64,7 +64,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     checkNewJobs().then(sendResponse);
     return true;
   }
+  if (msg && msg.type === 'getH2Profile') {
+    readH2Profile().then(sendResponse);
+    return true;
+  }
 });
+
+// Textos do candidato para o H2 Job Board. Passa por aqui porque, lido direto pela página, o arquivo teria de ser
+// web_accessible_resources — e o site poderia abrir os dados pessoais.
+async function readH2Profile() {
+  try {
+    const res = await fetch(chrome.runtime.getURL('perfil/h2-perfil.json'), { cache: 'no-store' });
+    return { profile: await res.json() };
+  } catch (e) {
+    console.error('Perfil do H2 Job Board:', e);
+    return { error: e instanceof SyntaxError ? 'perfil/h2-perfil.json tem erro de digitação' : 'Falta o arquivo perfil/h2-perfil.json' };
+  }
+}
 
 async function checkNewJobs() {
   if (isChecking) return { skipped: true };

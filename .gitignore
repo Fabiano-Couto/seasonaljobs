@@ -1,3 +1,5 @@
 historico_sessoes.md
 # Configuração local do Claude Code e memória do projeto (contexto de trabalho, não vai para o GitHub)
 .claude/
+# Textos pessoais do candidato para o H2 Job Board (o repositório é público); o modelo é o h2-perfil.exemplo.json
+perfil/h2-perfil.json

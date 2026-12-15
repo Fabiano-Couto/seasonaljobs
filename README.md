@@ -31,6 +31,12 @@ O **Seasonal Jobs Monitor** foi desenvolvido para dar velocidade e inteligência
 - **Na CoolWorks:** o botão aparece na página da vaga (quando ela informa um e-mail — vaga que só tem "Apply Now" para um sistema externo não ganha botão) e em **cada vaga da lista do perfil da empresa**. Em perfil com várias vagas, o botão flutuante vira um aviso que leva até a lista.
 - **Gmail ou Outlook:** no popup, em "Enviar a candidatura pelo", escolha **Gmail** (padrão — abre a tela "Escrever" numa aba do Chrome) ou o **app de e-mail do Windows** (link `mailto:`, normalmente o Outlook). Com mais de uma conta Google no Chrome, informe a conta do Gmail que deve enviar; em branco, vale a conta principal.
 
+### 📝 H2 Job Board: textos da candidatura
+- Na candidatura rápida do [H2 Job Board](https://www.h2jobboard.com/), a etapa **"Provide Your Additional Information"** ganha o botão **"✍️ Preencher para esta vaga"**: ele lê o anúncio e preenche Cover Letter, Prior Education, Prior Work Experience e Social Media Info.
+- A carta muda com a vaga: empresa, cargo, estado, tipo de trabalho, tarefas e exigências citadas no anúncio. Só afirma experiência que está no seu perfil; tarefa que o perfil não cobre entra como disposição para fazer.
+- **Nada é enviado sozinho:** você revisa e clica em Next. Texto que você já digitou só é substituído com um segundo clique.
+- Este site não entra no monitoramento de vagas novas.
+
 ---
 
 ## 🛠️ Como Instalar no Google Chrome
@@ -55,6 +61,7 @@ Tudo no popup é salvo automaticamente, na hora — não há botão de salvar.
 5. **Variáveis:** no texto do e-mail, use `[Job Title]` e `[Company Name]` (ou `[Company/Resort Name]`); a extensão troca pelos dados da vaga na hora do clique.
 6. **Sites monitorados:** ligue ou desligue o SeasonalJobs e a CoolWorks · J1/H2B. O nome do site abre a página dele.
 7. Navegue até [seasonaljobs.dol.gov](https://seasonaljobs.dol.gov) ou [a página J1/H2B da CoolWorks](https://www.coolworks.com/international-job-seekers) e abra uma vaga.
+8. **H2 Job Board:** copie `perfil/h2-perfil.exemplo.json` para `perfil/h2-perfil.json` e escreva nele os seus dados. O arquivo fica fora do git e é lido a cada clique (não precisa recarregar a extensão). Marcadores da carta: `[Job Title]`, `[Company Name]`, `[In State]`, `[Name]`, `[Intro]`, `[Skills]`, `[Extras]` e `[Requirements]`; `[List]` é a lista montada pelo anúncio.
 
 ---
 
@@ -72,6 +79,7 @@ node --test tests/
 - `tests/coolworks-job.test.js` também cobre a vaga sem e-mail (só "Apply Now"), que não ganha botão.
 - `tests/seasonaljobs-page.test.js` — leitura da página de vaga do SeasonalJobs (e-mail, cargo, empresa) com uma leitura do texto por verificação.
 - `tests/new-jobs-list.test.js` — lista de vagas novas no popup e na aba dedicada (`?view=jobs`): exibição, contagem de não abertas, marcação de vaga já aberta ao clicar, botão Limpar e botão Abrir em aba.
+- `tests/h2jobboard.test.js` — H2 Job Board: leitura da vaga (dados reais em `tests/fixtures/`), carta por tipo de vaga, exigências, preenchimento sem trocar o texto do usuário, perfil pessoal fora do git.
 
 ---
 
