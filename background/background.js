@@ -4,9 +4,14 @@ const COOLWORKS_URL = 'https://www.coolworks.com';
 // Única página monitorada da CoolWorks: vagas e empresas que aceitam visto J1/H2B.
 // O RSS que a página anuncia (international-job-seekers.xml) responde 404, por isso o HTML é lido direto.
 const COOLWORKS_INTL_URL = `${COOLWORKS_URL}/international-job-seekers`;
+const H2_URL = 'https://www.h2jobboard.com';
 const CHECK_INTERVAL_MINUTES = 5;
 const MAX_SEEN_JOBS = 2000;
 const MAX_SEEN_COOLWORKS = 1000;
+const MAX_SEEN_H2 = 1000;
+// 30 vagas por página: 5 páginas cobrem uns dias de computador desligado
+const MAX_H2_PAGES = 5;
+const H2_PAGE_DELAY_MS = 1000; // o robots.txt do site pede 1 s entre consultas
 const MAX_NEW_JOBS = 100;
 
 // Caminho absoluto: no service worker, 'icons/...' seria resolvido a partir de /background/
@@ -17,7 +22,9 @@ let isChecking = false;
 
 // Antes de existir um liga/desliga por site, o único switch (isMonitorActive) valia só para o SeasonalJobs
 function resolveSites(data) {
-  return data.monitorSites || { seasonaljobs: data.isMonitorActive !== false, coolworks: true };
+  const sites = data.monitorSites || { seasonaljobs: data.isMonitorActive !== false, coolworks: true };
+  // Quem já usava a extensão tem a escolha salva sem o H2 Job Board, que entrou em 16/12/2026: nasce ligado
+  return { h2jobboard: true, ...sites };
 }
 
 function ensureAlarm() {
@@ -89,11 +96,11 @@ async function checkNewJobs() {
   try {
     const data = await chrome.storage.local.get([
       'keywordProfiles', 'isMonitorActive', 'monitorSites',
-      'seenJobs', 'seededKeywords', 'cwSeen', 'cwSeeded'
+      'seenJobs', 'seededKeywords', 'cwSeen', 'cwSeeded', 'h2Seen', 'h2Floor'
     ]);
 
     const sites = resolveSites(data);
-    if (!sites.seasonaljobs && !sites.coolworks) return { paused: true };
+    if (!sites.seasonaljobs && !sites.coolworks && !sites.h2jobboard) return { paused: true };
 
     const keywords = Object.keys(data.keywordProfiles || {});
     const errors = [];
@@ -101,6 +108,7 @@ async function checkNewJobs() {
 
     if (sites.seasonaljobs) newCount += await checkSeasonalJobs(keywords, data, errors);
     if (sites.coolworks) newCount += await checkCoolworks(data, errors);
+    if (sites.h2jobboard) newCount += await checkH2JobBoard(data, errors);
 
     const lastCheck = { time: Date.now(), newCount, errors };
     await chrome.storage.local.set({ lastCheck });
@@ -259,10 +267,10 @@ function decodeEntities(text) {
     .trim();
 }
 
-async function fetchText(url) {
+async function fetchText(url, credentials = 'include') {
   // A CoolWorks está atrás do Cloudflare, que barra cliente que não parece navegador ("Just a moment...").
   // Mandar os cookies do Chrome (cf_clearance de quando o usuário navega no site) evita cair no desafio.
-  const response = await fetch(url, { cache: 'no-store', credentials: 'include' });
+  const response = await fetch(url, { cache: 'no-store', credentials });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -395,6 +403,85 @@ async function checkCoolworks(data, errors) {
   return alerts.length;
 }
 
+// ---------- H2 Job Board (lista de vagas, da mais nova para a mais antiga) ----------
+
+// A página traz a lista num <script>: window.jobsList = window.jobsList.concat([{...}, ...]);
+function parseH2Jobs(html) {
+  const jobs = [];
+  for (const [, json] of html.matchAll(/window\.jobsList\.concat\((\[.*\])\)/g)) jobs.push(...JSON.parse(json));
+  return jobs.filter(job => job.id && job.posted_at && job.job_details_path);
+}
+
+async function fetchH2Page(page) {
+  // Lista pública: vai sem os cookies, para não usar a sessão do usuário no site
+  return parseH2Jobs(await fetchText(`${H2_URL}/jobs${page > 1 ? `?page=${page}` : ''}`, 'omit'));
+}
+
+// Vaga nova = número ainda não visto e publicada depois do piso (a mais antiga da primeira leitura). Só o número não
+// basta: quando uma vaga sai do ar, uma antiga da página 2 sobe para a 1 e chegaria como nova.
+async function checkH2JobBoard(data, errors) {
+  const seen = new Set((data.h2Seen || []).map(String));
+  const isBaseline = !data.h2Floor;
+  const isNew = job => !seen.has(String(job.id)) && job.posted_at > data.h2Floor;
+  const found = new Map();
+  let floor = data.h2Floor;
+
+  try {
+    for (let page = 1; page <= MAX_H2_PAGES; page++) {
+      if (page > 1) await new Promise(resolve => setTimeout(resolve, H2_PAGE_DELAY_MS));
+      let jobs;
+      try {
+        jobs = await fetchH2Page(page);
+      } catch (err) {
+        if (page > 1 && err.message === 'HTTP 404') break; // passou da última página
+        throw err;
+      }
+      if (!jobs.length) {
+        if (page > 1) break;
+        throw new Error('lista de vagas não encontrada (bloqueio ou layout mudou)');
+      }
+      if (isBaseline) {
+        // Primeira leitura só registra o que já existe, sem notificar
+        jobs.forEach(job => seen.add(String(job.id)));
+        floor = jobs.map(job => job.posted_at).sort()[0];
+        break;
+      }
+      jobs.filter(isNew).forEach(job => found.set(String(job.id), job));
+      // A última da página ainda é nova: pode haver mais na seguinte (computador desligado, site religado)
+      if (!isNew(jobs[jobs.length - 1])) break;
+    }
+  } catch (err) {
+    // Nada é salvo: se a página 2 falhou, marcar a 1 como vista faria as vagas da 2 se perderem
+    console.error('Erro ao ler as vagas do H2 Job Board', err);
+    errors.push(`H2JobBoard: ${err.message}`);
+    return 0;
+  }
+
+  const alerts = [...found.values()].map(job => {
+    // O site cadastra o empregador com o número do caso na frente: "H-400-26338-406116 Cody Landscape"
+    const company = String((job.employer || {}).name || '').replace(/^H-\d{3}-\d{5}-\d{6}\s*/i, '').trim();
+    const location = String(job.location || '').replace(/, United States$/, '');
+    return {
+      id: `h2-${job.job_details_path}`,
+      url: H2_URL + job.job_details_path,
+      title: `Nova vaga H2: ${job.title}`,
+      message: `${company}\n${location}`,
+      name: job.title,
+      company,
+      location,
+      keyword: ''
+    };
+  });
+
+  // Da mais antiga para a mais nova: o corte do limite tira as antigas
+  const h2Seen = [...seen, ...[...found.keys()].reverse()].slice(-MAX_SEEN_H2);
+  const toSave = { h2Seen, h2Floor: floor };
+  if (alerts.length) toSave.newJobs = await appendNewJobs(alerts, 'H2 Job Board');
+  await chrome.storage.local.set(toSave);
+  deliverAlerts(alerts, { label: 'H2 Job Board' });
+  return alerts.length;
+}
+
 async function markJobOpened(notificationId) {
   const { newJobs } = await chrome.storage.local.get(['newJobs']);
   if (!Array.isArray(newJobs)) return;
@@ -412,6 +499,10 @@ chrome.notifications.onClicked.addListener(async (notificationId) => {
     await markJobOpened(notificationId);
   } else if (notificationId.startsWith('cw-')) {
     chrome.tabs.create({ url: COOLWORKS_URL + notificationId.slice(3) });
+    chrome.notifications.clear(notificationId);
+    await markJobOpened(notificationId);
+  } else if (notificationId.startsWith('h2-')) {
+    chrome.tabs.create({ url: H2_URL + notificationId.slice(3) });
     chrome.notifications.clear(notificationId);
     await markJobOpened(notificationId);
   } else if (notificationId.startsWith('url:')) {

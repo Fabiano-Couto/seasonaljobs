@@ -42,7 +42,7 @@ const REAL_OPENING = ISLAND.match(/<turbo-frame id="job_2127">[\s\S]*?<\/turbo-f
 const ISLAND_WITH_NEW = ISLAND.replace(REAL_OPENING,
   REAL_OPENING.replace('job_2127', 'job_99502').replace('1852 Grill Room Cook', 'Night Auditor') + '\n' + REAL_OPENING);
 
-function loadBackground(pages, initialStore = { monitorSites: { seasonaljobs: false, coolworks: true } }) {
+function loadBackground(pages, initialStore = { monitorSites: { seasonaljobs: false, coolworks: true, h2jobboard: false } }) {
   const store = { ...initialStore };
   const notifications = [];
   const opened = [];
@@ -287,17 +287,17 @@ test('página da CoolWorks sem o bloco do perfil (só os frames de sempre) é er
   assert.equal(first.errors.join(' / '), `CoolWorks · The Island House: ${PROFILE_ERROR}`);
 });
 
-test('atualização de quem tinha pausado o monitor único: SeasonalJobs desligado, CoolWorks ligada', async () => {
+test('atualização de quem tinha pausado o monitor único: SeasonalJobs desligado, os outros ligados', async () => {
   const bg = loadBackground({}, { isMonitorActive: false });
   await bg.installedListeners[0]({ reason: 'update' });
-  assert.equal(JSON.stringify(bg.store.monitorSites), '{"seasonaljobs":false,"coolworks":true}');
+  assert.equal(JSON.stringify(bg.store.monitorSites), '{"h2jobboard":true,"seasonaljobs":false,"coolworks":true}');
   assert.equal('isMonitorActive' in bg.store, false);
 });
 
-test('instalação nova: os dois sites ligados e o histórico de vagas vistas zerado', async () => {
+test('instalação nova: os três sites ligados e o histórico de vagas vistas zerado', async () => {
   const bg = loadBackground({}, {});
   await bg.installedListeners[0]({ reason: 'install' });
-  assert.equal(JSON.stringify(bg.store.monitorSites), '{"seasonaljobs":true,"coolworks":true}');
+  assert.equal(JSON.stringify(bg.store.monitorSites), '{"h2jobboard":true,"seasonaljobs":true,"coolworks":true}');
   assert.equal(JSON.stringify([bg.store.seenJobs, bg.store.cwSeen, bg.store.cwSeeded]), '[[],[],false]');
 });
 
@@ -349,7 +349,7 @@ test('SeasonalJobs: 6 vagas novas de uma vez são salvas em newJobs e o aviso-re
   const API = 'https://api.seasonaljobs.dol.gov/datahub/search?api-version=2020-06-30';
   const job = (n, title) => ({ case_number: `H-400-00000-00000${n}`, job_title: title, employer_business_name: 'Acme Resort', worksite_city: 'Aspen', worksite_state: 'CO' });
   const bg = loadBackground({ [API]: { json: { value: [job(1, 'Cook 1'), job(2, 'Cook 2')] } } },
-    { monitorSites: { seasonaljobs: true, coolworks: false }, keywordProfiles: { 'Cook': 'x' } });
+    { monitorSites: { seasonaljobs: true, coolworks: false, h2jobboard: false }, keywordProfiles: { 'Cook': 'x' } });
   await bg.ctx.checkNewJobs();
   assert.equal(bg.store.newJobs, undefined, 'busca inicial (baseline) não pode encher a lista de vagas novas');
 
@@ -383,7 +383,7 @@ test('vagas novas acumulam entre verificações com as mais recentes no topo, re
     company: 'Hotel', location: 'Vail, CO', keyword: 'Cook', site: 'SeasonalJobs', foundAt: 1000, opened: i === 0
   }));
   const bg = loadBackground({ [API]: { json: { value: [job(1, 'Cook 1')] } } },
-    { monitorSites: { seasonaljobs: true, coolworks: false }, keywordProfiles: { 'Cook': 'x' }, seenJobs: ['H-400-00000-000001'], seededKeywords: ['Cook'], newJobs: existing });
+    { monitorSites: { seasonaljobs: true, coolworks: false, h2jobboard: false }, keywordProfiles: { 'Cook': 'x' }, seenJobs: ['H-400-00000-000001'], seededKeywords: ['Cook'], newJobs: existing });
 
   bg.pages[API] = { json: { value: [job(2, 'Cook 2'), job(3, 'Cook 3'), job(1, 'Cook 1')] } };
   await bg.ctx.checkNewJobs();
@@ -415,7 +415,7 @@ test('clicar na notificação individual de uma vaga (SeasonalJobs ou CoolWorks)
 
 test('atualização que inaugura newJobs recupera as últimas 18 vagas do seenJobs para preencher a lista já na primeira verificação', async () => {
   const seenJobs = Array.from({ length: 25 }, (_, i) => `H-400-${i + 1}`);
-  const bg = loadBackground({}, { monitorSites: { seasonaljobs: false, coolworks: false }, seenJobs });
+  const bg = loadBackground({}, { monitorSites: { seasonaljobs: false, coolworks: false, h2jobboard: false }, seenJobs });
   await bg.installedListeners[0]({ reason: 'update' });
   assert.equal(bg.store.seenJobs.length, 7);
   assert.deepEqual(Array.from(bg.store.seenJobs), ['H-400-1', 'H-400-2', 'H-400-3', 'H-400-4', 'H-400-5', 'H-400-6', 'H-400-7']);
@@ -427,7 +427,7 @@ test('marcar vaga como aberta enquanto outro site ainda está buscando não é d
   const job = (n, title) => ({ case_number: `H-400-00000-00000${n}`, job_title: title, employer_business_name: 'Acme Resort', worksite_city: 'Aspen', worksite_state: 'CO' });
   const bg = loadBackground(
     { [API]: { json: { value: [job(1, 'Cook 1')] } }, [INTL_URL]: INTL, [ISLAND_URL]: ISLAND, [HAMPTON_URL]: HAMPTON },
-    { monitorSites: { seasonaljobs: true, coolworks: true }, keywordProfiles: { 'Cook': 'x' } }
+    { monitorSites: { seasonaljobs: true, coolworks: true, h2jobboard: false }, keywordProfiles: { 'Cook': 'x' } }
   );
   await bg.ctx.checkNewJobs();
 

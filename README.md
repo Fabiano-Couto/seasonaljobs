@@ -15,6 +15,7 @@ O **Seasonal Jobs Monitor** foi desenvolvido para dar velocidade e inteligência
 ### 🕵️ Monitoramento 100% Automático
 - **SeasonalJobs (DOL):** a extensão consulta direto a busca do site (Azure Cognitive Search) **a cada 5 minutos**, uma vez por palavra-chave, pegando as 10 vagas ativas mais recentes de cada uma (a API do DOL só aceita pedir 1, 10 ou 12 por vez).
 - **CoolWorks · J1/H2B:** a cada 5 minutos a extensão lê a página [J1 / H2B Visa Jobs](https://www.coolworks.com/international-job-seekers) e o perfil de cada empresa listada nela. Avisa **toda** vaga nova dessa página (sem filtro de palavra-chave — a página já é o filtro), cada vaga nova no perfil dessas empresas e, com um aviso só, cada empresa nova que aparecer. As consultas vão com os cookies do seu Chrome (o site usa a proteção anti-robô do Cloudflare).
+- **H2 Job Board:** a cada 5 minutos a extensão lê a [lista de vagas](https://www.h2jobboard.com/jobs) e avisa **toda** vaga nova, sem filtro de palavra-chave. Depois de um tempo com o computador desligado, lê até 5 páginas (150 vagas) para alcançar o que perdeu.
 - **Um liga/desliga por site** no popup, e o rodapé mostra a última verificação e qual site falhou, se falhar.
 - **Notificações Nativas:** a primeira leitura de cada site — e, no SeasonalJobs, de cada palavra-chave nova — só registra o que já existe (palavra-chave adicionada hoje não avisa das vagas que já estavam publicadas); depois disso, cada vaga nova vira um alerta do Windows/Chrome — clique nele para abrir a vaga.
 - **Lista de Vagas Novas + Aviso-resumo:** toda vaga nova encontrada fica acumulada na seção **"🆕 Vagas Novas"** no topo do popup (com cargo, empresa, cidade/estado, palavra-chave e indicação de quais você já abriu), até você clicar em **Limpar**. Se chegarem mais de 5 vagas novas de uma vez num site (por exemplo, depois de um período com o computador desligado), vem um aviso-resumo — "18 vagas novas — SeasonalJobs" — que, ao ser clicado, abre uma aba da extensão com todas as vagas encontradas para você escolher quais abrir e aplicar.
@@ -35,7 +36,6 @@ O **Seasonal Jobs Monitor** foi desenvolvido para dar velocidade e inteligência
 - Na candidatura rápida do [H2 Job Board](https://www.h2jobboard.com/), a etapa **"Provide Your Additional Information"** ganha o botão **"✍️ Preencher para esta vaga"**: ele lê o anúncio e preenche Cover Letter, Prior Education, Prior Work Experience e Social Media Info.
 - A carta muda com a vaga: empresa, cargo, estado, tipo de trabalho, tarefas e exigências citadas no anúncio. Só afirma experiência que está no seu perfil; tarefa que o perfil não cobre entra como disposição para fazer.
 - **Nada é enviado sozinho:** você revisa e clica em Next. Texto que você já digitou só é substituído com um segundo clique.
-- Este site não entra no monitoramento de vagas novas.
 
 ---
 
@@ -59,7 +59,7 @@ Tudo no popup é salvo automaticamente, na hora — não há botão de salvar.
 3. **Enviar a candidatura pelo:** Gmail (padrão) ou app de e-mail do Windows; com Gmail e mais de uma conta Google no Chrome, informe a conta que deve enviar.
 4. **Palavras-chave:** adicione termos (ex: `Landscaping`, `Farm`, `Cleaner`) e clique em cada um para escrever o modelo de e-mail dele. Palavra-chave que aparece no título da vaga vence a que só aparece na descrição.
 5. **Variáveis:** no texto do e-mail, use `[Job Title]` e `[Company Name]` (ou `[Company/Resort Name]`); a extensão troca pelos dados da vaga na hora do clique.
-6. **Sites monitorados:** ligue ou desligue o SeasonalJobs e a CoolWorks · J1/H2B. O nome do site abre a página dele.
+6. **Sites monitorados:** ligue ou desligue o SeasonalJobs, a CoolWorks · J1/H2B e o H2 Job Board. O nome do site abre a página dele.
 7. Navegue até [seasonaljobs.dol.gov](https://seasonaljobs.dol.gov) ou [a página J1/H2B da CoolWorks](https://www.coolworks.com/international-job-seekers) e abra uma vaga.
 8. **H2 Job Board:** copie `perfil/h2-perfil.exemplo.json` para `perfil/h2-perfil.json` e escreva nele os seus dados. O arquivo fica fora do git e é lido a cada clique (não precisa recarregar a extensão). Marcadores da carta: `[Job Title]`, `[Company Name]`, `[In State]`, `[Name]`, `[Intro]`, `[Skills]`, `[Extras]` e `[Requirements]`; `[List]` é a lista montada pelo anúncio.
 
@@ -80,6 +80,7 @@ node --test tests/
 - `tests/seasonaljobs-page.test.js` — leitura da página de vaga do SeasonalJobs (e-mail, cargo, empresa) com uma leitura do texto por verificação.
 - `tests/new-jobs-list.test.js` — lista de vagas novas no popup e na aba dedicada (`?view=jobs`): exibição, contagem de não abertas, marcação de vaga já aberta ao clicar, botão Limpar e botão Abrir em aba.
 - `tests/h2jobboard.test.js` — H2 Job Board: leitura da vaga (dados reais em `tests/fixtures/`), carta por tipo de vaga, exigências, preenchimento sem trocar o texto do usuário, perfil pessoal fora do git.
+- `tests/h2jobboard-monitor.test.js` — monitor do H2 Job Board (lista real em `tests/fixtures/`): registro inicial, vaga nova, vaga antiga que sobe de página, várias páginas, falhas, clique na notificação e liga/desliga.
 
 ---
 
