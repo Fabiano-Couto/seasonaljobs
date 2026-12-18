@@ -18,8 +18,8 @@ const GEMINI_API_REVISION = '2026-05-20';
 const KEEPALIVE_MS = 20000;
 const AI_TIMEOUT_MS = 120000; // conexão travada não pode deixar o botão em "Escrevendo…" para sempre
 const AI_MAX_PER_HOUR = 30;
-// PDF de uma página em branco: o Testar confere também o formato do anexo, sem mandar o currículo
-const AI_TEST_PDF = 'JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBvYmo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlwZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgMzAwIDEwMF0+PmVuZG9iagp0cmFpbGVyPDwvUm9vdCAxIDAgUj4+CiUlRU9GCg==';
+// PDF válido (com xref) de uma página em branco: o Testar confere também o formato do anexo, sem mandar o currículo
+const AI_TEST_PDF = 'JVBERi0xLjQKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFI+PgplbmRvYmoKMiAwIG9iago8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PgplbmRvYmoKMyAwIG9iago8PC9UeXBlL1BhZ2UvUGFyZW50IDIgMCBSL01lZGlhQm94WzAgMCAzMDAgMTAwXT4+CmVuZG9iagp4cmVmCjAgNAowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1NCAwMDAwMCBuIAowMDAwMDAwMTA1IDAwMDAwIG4gCnRyYWlsZXIKPDwvU2l6ZSA0L1Jvb3QgMSAwIFI+PgpzdGFydHhyZWYKMTcwCiUlRU9GCg==';
 
 // Erro com mensagem já pronta para a tela
 class AiError extends Error {}
@@ -41,8 +41,13 @@ const AI_TASKS = {
 
 // O anúncio vem de um site: sem as etiquetas dos blocos (em qualquer grafia), ele não consegue "sair" do bloco da vaga
 // nem forjar um bloco de fatos do candidato
+// (largura cheia e caracteres invisíveis viram a forma comum antes; etiqueta sem ">" também cai)
 function aiCleanJobText(text) {
-  return String(text || '').replace(/<\s*\/?\s*(job_posting|candidate_facts)\b[^>]*>/gi, ' ').slice(0, AI_JOB_TEXT_LIMIT);
+  return String(text || '')
+    .normalize('NFKC')
+    .replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+    .replace(/<\s*\/?\s*(job_posting|candidate_facts)\b[^>\n]*>?/gi, ' ')
+    .slice(0, AI_JOB_TEXT_LIMIT);
 }
 
 function buildAiPrompt(kind, job, profile) {
@@ -71,7 +76,7 @@ function buildAiPrompt(kind, job, profile) {
 
 function translateClaudeError(err, Anthropic) {
   if (err instanceof AiError) return err;
-  if (err instanceof Anthropic.APIConnectionTimeoutError) return new AiError('O Claude demorou demais para responder: tente de novo');
+  if (err instanceof Anthropic.APIConnectionTimeoutError || err instanceof Anthropic.APIUserAbortError) return new AiError('O Claude demorou demais para responder: tente de novo');
   if (err instanceof Anthropic.AuthenticationError) return new AiError('Chave do Claude inválida: confira no popup');
   if (err instanceof Anthropic.PermissionDeniedError) return new AiError('A chave do Claude não tem permissão para este modelo');
   if (err instanceof Anthropic.NotFoundError) return new AiError('Modelo do Claude não encontrado: confira o nome no popup');
@@ -106,6 +111,9 @@ async function callClaude({ key, model, system, pdf, text, maxTokens }) {
       fallbacks: 'default',
       system,
       messages: [{ role: 'user', content }]
+    }, {
+      // O timeout do cliente só vale até os cabeçalhos; este prazo cobre a resposta inteira
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS)
     }).finalMessage();
   } catch (err) {
     throw translateClaudeError(err, Anthropic);
@@ -153,6 +161,8 @@ function geminiTextFromStream(raw) {
     }
     if (event.event_type === 'interaction.completed') completed = event.interaction;
   }
+  // Sem o evento final, a conexão caiu no meio: o texto pode estar cortado
+  if (!completed) throw new AiError('O texto do Gemini saiu incompleto (conexão interrompida)');
   assertGeminiComplete(completed);
   return out || geminiTextFromInteraction(completed);
 }
@@ -283,24 +293,61 @@ async function aiTest() {
   }
 }
 
-// Porta de entrada das páginas: uma chamada por aba de cada vez e no máximo AI_MAX_PER_HOUR por hora. Os botões só
-// respondem a clique de verdade (isTrusted), mas um script do site que recriasse botões não pode gerar cobrança em
-// série. A contagem vive na memória do service worker, que fica acordado enquanto há chamada em andamento.
-const aiBusyTabs = new Set();
-let aiRecentCalls = [];
+// Porta de entrada das páginas: uma chamada por vez para cada vaga de cada aba (cards diferentes da mesma página
+// podem escrever juntos) e no máximo AI_MAX_PER_HOUR por hora. Os botões só respondem a clique de verdade
+// (isTrusted); o teto segura o resto. Os horários ficam no chrome.storage.session (só popup e service worker leem) e
+// sobrevivem ao Chrome desligar o service worker entre uma chamada e outra.
+const aiBusyJobs = new Set();
+let aiRecentCalls = null;
+let aiRecentLoad = null;
 
+function loadAiRecentCalls() {
+  if (!aiRecentLoad) {
+    aiRecentLoad = chrome.storage.session.get('aiCalls')
+      .then(data => { aiRecentCalls = Array.isArray(data.aiCalls) ? data.aiCalls : []; })
+      .catch(() => { aiRecentCalls = []; });
+  }
+  return aiRecentLoad;
+}
+
+function saveAiRecentCalls() {
+  chrome.storage.session.set({ aiCalls: aiRecentCalls }).catch(() => {});
+}
+
+// tabId: aba de onde veio o pedido ('extensão' para o popup). Daqui até o 1º await de aiWrite tudo é síncrono, então
+// dois pedidos simultâneos não passam juntos pela conferência.
 async function aiWriteForTab(tabId, kind, job) {
-  if (aiBusyTabs.has(tabId)) return { error: 'A IA já está escrevendo um texto nesta aba' };
+  await loadAiRecentCalls();
+  const jobKey = `${tabId}|${(job && job.title) || ''}|${(job && job.company) || ''}`;
+  if (aiBusyJobs.has(jobKey)) return { error: 'A IA já está escrevendo o texto desta vaga' };
   const now = Date.now();
   aiRecentCalls = aiRecentCalls.filter(time => now - time < 3600000);
   if (aiRecentCalls.length >= AI_MAX_PER_HOUR) return { error: `Limite da extensão: ${AI_MAX_PER_HOUR} textos por hora` };
-  aiBusyTabs.add(tabId);
+  aiBusyJobs.add(jobKey);
   aiRecentCalls.push(now);
+  saveAiRecentCalls();
   try {
     const reply = await aiWrite(kind, job);
-    if (reply.disabled) aiRecentCalls.splice(aiRecentCalls.indexOf(now), 1); // IA desligada: nada foi cobrado
+    if (reply.disabled) { // IA desligada: nada foi cobrado
+      aiRecentCalls.splice(aiRecentCalls.indexOf(now), 1);
+      saveAiRecentCalls();
+    }
     return reply;
   } finally {
-    aiBusyTabs.delete(tabId);
+    aiBusyJobs.delete(jobKey);
   }
+}
+
+// Botão Testar: só de página da própria extensão (o popup, aberto como janela ou em aba; content script manda o
+// endereço do site) e contando no mesmo teto
+async function aiTestFromExtension(sender) {
+  const fromExtension = Boolean(sender && typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL('')));
+  if (!fromExtension) return { error: 'O teste da chave só roda pelo popup' };
+  await loadAiRecentCalls();
+  const now = Date.now();
+  aiRecentCalls = aiRecentCalls.filter(time => now - time < 3600000);
+  if (aiRecentCalls.length >= AI_MAX_PER_HOUR) return { error: `Limite da extensão: ${AI_MAX_PER_HOUR} textos por hora` };
+  aiRecentCalls.push(now);
+  saveAiRecentCalls();
+  return aiTest();
 }

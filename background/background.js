@@ -56,6 +56,9 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   }
   // Histórico da 1ª versão do monitor da CoolWorks (feed whats-new.xml), substituída pela página J1/H2B
   await chrome.storage.local.remove(['seenCoolworks', 'coolworksSeeded']);
+  // A 1ª versão dos textos com IA (commit fb71c03, nunca publicada) guardava chave e PDF no storage.local, que os
+  // content scripts leem; hoje ficam no cofre (lib/vault.js). Apaga a sobra sem copiar o valor.
+  await chrome.storage.local.remove(['aiKeyClaude', 'aiKeyGemini', 'resumePdf']);
   // Só zera o histórico numa instalação nova — num update/reload manteria as vagas já vistas
   if (details.reason === 'install') {
     await chrome.storage.local.set({ seenJobs: [], seededKeywords: [], cwSeen: [], cwSeeded: false, newJobs: [] });
@@ -95,8 +98,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg && msg.type === 'aiTest') {
-    if (typeof aiTest !== 'function') { sendResponse(AI_NOT_LOADED); return; }
-    aiTest().then(sendResponse);
+    if (typeof aiTestFromExtension !== 'function') { sendResponse(AI_NOT_LOADED); return; }
+    aiTestFromExtension(sender).then(sendResponse);
     return true;
   }
 });

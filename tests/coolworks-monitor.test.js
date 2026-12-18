@@ -294,6 +294,14 @@ test('atualização de quem tinha pausado o monitor único: SeasonalJobs desliga
   assert.equal('isMonitorActive' in bg.store, false);
 });
 
+test('atualização apaga chave e PDF que a 1ª versão dos textos com IA deixou no storage.local', async () => {
+  const bg = loadBackground({}, { monitorSites: { seasonaljobs: true, coolworks: true, h2jobboard: true }, aiProvider: 'claude',
+    aiKeyClaude: 'sk-test-sobra', aiKeyGemini: 'AIza-sobra', resumePdf: { name: 'cv.pdf', size: 1, data: 'x' } });
+  await bg.installedListeners[0]({ reason: 'update' });
+  assert.deepEqual(['aiKeyClaude', 'aiKeyGemini', 'resumePdf'].filter(k => k in bg.store), []);
+  assert.equal(bg.store.aiProvider, 'claude');
+});
+
 test('instalação nova: os três sites ligados e o histórico de vagas vistas zerado', async () => {
   const bg = loadBackground({}, {});
   await bg.installedListeners[0]({ reason: 'install' });

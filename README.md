@@ -45,7 +45,7 @@ O **Seasonal Jobs Monitor** foi desenvolvido para dar velocidade e inteligência
 - A IA recebe o PDF do currículo e os fatos do `perfil/h2-perfil.json`, com a instrução de usar só o que está neles e nunca inventar experiência.
 - **Claude:** modelo padrão `claude-opus-5-5`, pelo SDK oficial. Os *fallbacks* do servidor estão ligados: se o filtro de segurança recusar o pedido por engano, a própria API refaz o pedido em outro modelo. **Gemini:** modelo padrão `gemini-4-hydrogen`, com `store: false`, para o Google não guardar a conversa. O modelo pode ser trocado no popup.
 - **Privacidade e custo:** o anúncio e o seu currículo vão para o provedor escolhido, e cada texto é cobrado na sua conta dele (no Claude Opus 5.5, uns US$ 0,05 por texto). A chave e o PDF ficam num banco interno da extensão (IndexedDB), sem criptografia, que só o popup e o service worker alcançam: nem os sites nem os scripts da extensão que rodam dentro das páginas chegam a eles. O popup mostra só os 4 últimos caracteres da chave.
-- **Proteção da conta:** a IA só é chamada por clique de verdade (um script do site não consegue disparar), uma chamada por aba de cada vez e no máximo 30 textos por hora. Cada chamada espera no máximo 2 minutos.
+- **Proteção da conta:** a IA só é chamada por clique de verdade (um script do site não consegue disparar), uma chamada por vez para cada vaga e no máximo 30 textos por hora (o teste da chave conta). Cada chamada espera no máximo 2 minutos (com uma nova tentativa automática se a conexão cair antes de a resposta começar).
 
 ---
 
