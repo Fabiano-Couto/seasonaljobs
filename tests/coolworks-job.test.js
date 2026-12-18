@@ -54,6 +54,7 @@ function extractWith({ ldScripts, frame }) {
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(CONTENT_JS, 'utf8'), sandbox, { filename: CONTENT_JS });
   const job = sandbox.extractCoolWorks();
+  assert.equal(job.source, `I found your job posting on CoolWorks.com:\nhttps://www.coolworks.com${JOB_PATH}`);
   return { email: job.email, jobTitle: job.jobTitle, companyName: job.companyName };
 }
 
@@ -128,7 +129,9 @@ function openingsWith({ ldScripts, topBySelector, logo = true }) {
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(CONTENT_JS, 'utf8'), sandbox, { filename: CONTENT_JS });
   // Array.from daqui: a lista criada dentro do vm é de outro contexto e o deepEqual estrito a recusaria
-  return Array.from(sandbox.extractCoolWorksOpenings(), o => `${o.jobTitle} | ${o.companyName} | ${o.email}`);
+  const openings = Array.from(sandbox.extractCoolWorksOpenings());
+  for (const o of openings) assert.equal(o.source, `I found your job posting on CoolWorks.com:\nhttps://www.coolworks.com${PROFILE_PATH}`);
+  return openings.map(o => `${o.jobTitle} | ${o.companyName} | ${o.email}`);
 }
 
 // Layout novo (nov/2026), como o HTML real do perfil da Hampton

@@ -41,3 +41,44 @@ test('SeasonalJobs: a página é lida uma vez por verificação e dá e-mail, ca
   assert.equal(job.companyName, 'Acme Resort LLC');
   assert.equal(innerTextReads, 1);
 });
+
+// ---------- Origem da vaga no e-mail (pedido de 18/12/2026) ----------
+// Recrutadores respondiam que não tinham vaga para quem escreve direto: o e-mail passa a dizer que a vaga foi vista no
+// SeasonalJobs, com o ETA Case Number e o link. Formato do texto conferido no print da página real.
+
+function readPage({ pathname, text }) {
+  const sandbox = {
+    console,
+    setInterval: () => 0,
+    location: { hostname: 'seasonaljobs.dol.gov', pathname },
+    document: { body: { innerText: text, textContent: text }, querySelector: () => null, querySelectorAll: () => [] },
+    chrome: { storage: { local: { get() {} }, onChanged: { addListener() {} } } }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(CONTENT_JS, 'utf8'), sandbox, { filename: CONTENT_JS });
+  return { ctx: sandbox, job: sandbox.extractSeasonalJobs() };
+}
+
+const SITE = 'I found your job posting on SeasonalJobs.dol.gov, the U.S. Department of Labor website';
+const sourceFor = number => `${SITE} (ETA Case Number: ${number}):\nhttps://seasonaljobs.dol.gov/jobs/${number}`;
+const withCase = number => `${DOL_PAGE_TEXT}Job Order Details\nETA Case Number:\n${number}\nMultiple Worksites:\nYes\n`;
+
+test('origem: número do caso e link saem do endereço da vaga aberta', () => {
+  const { job } = readPage({ pathname: '/jobs/H-400-26260-242502', text: withCase('H-400-11111-111111') });
+  assert.equal(job.source, sourceFor('H-400-26260-242502'));
+});
+
+test('origem: sem o caso no endereço (vaga aberta na busca), vale o ETA Case Number do texto', () => {
+  assert.equal(readPage({ pathname: '/jobs', text: withCase('H-400-26260-242502') }).job.source, sourceFor('H-400-26260-242502'));
+  assert.equal(readPage({ pathname: '/jobs', text: withCase('JO-A-300-26260-242502') }).job.source, sourceFor('JO-A-300-26260-242502'));
+});
+
+test('origem: página sem número de caso cita só o site, sem link quebrado', () => {
+  assert.equal(readPage({ pathname: '/jobs', text: DOL_PAGE_TEXT }).job.source, `${SITE}.`);
+});
+
+test('duas vagas iguais com casos diferentes têm chaves diferentes: o botão é refeito com o caso certo', () => {
+  const first = readPage({ pathname: '/jobs/H-400-26260-242502', text: DOL_PAGE_TEXT });
+  const second = readPage({ pathname: '/jobs/H-400-26260-242503', text: DOL_PAGE_TEXT });
+  assert.notEqual(first.ctx.jobKeyOf(first.job), first.ctx.jobKeyOf(second.job));
+});

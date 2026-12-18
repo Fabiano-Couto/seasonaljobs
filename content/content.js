@@ -13,11 +13,25 @@ function emailFromMailto(link) {
 }
 
 function jobKeyOf(job) {
-  // Duas vagas da mesma empresa podem ter o mesmo e-mail: a chave inclui título e empresa
-  return [job.email, job.jobTitle, job.companyName].join('|');
+  // Duas vagas da mesma empresa podem ter o mesmo e-mail: a chave inclui título e empresa. E duas com o mesmo cargo
+  // têm números de caso diferentes: a origem entra também, senão o e-mail levaria o caso da vaga anterior
+  return [job.email, job.jobTitle, job.companyName, job.source].filter(Boolean).join('|');
 }
 
 // ---------- SeasonalJobs (seasonaljobs.dol.gov) ----------
+
+// Número do caso no DOL: H-400-26260-242502 (H-2B), H-300-... ou JO-A-300-... (H-2A)
+const CASE_NUMBER = '(?:JO-A|H)-\\d{3}-\\d{5}-\\d{6}';
+
+// Frase do e-mail que diz de onde veio a vaga. O endereço da página vem antes do texto: é o da vaga aberta.
+function seasonalJobsSource(bodyText) {
+  const match = location.pathname.match(new RegExp(`/jobs/(${CASE_NUMBER})`, 'i'))
+    || bodyText.match(new RegExp(`ETA Case Number:\\s*(${CASE_NUMBER})`, 'i'));
+  const site = 'I found your job posting on SeasonalJobs.dol.gov, the U.S. Department of Labor website';
+  if (!match) return `${site}.`;
+  const caseNumber = match[1].toUpperCase();
+  return `${site} (ETA Case Number: ${caseNumber}):\nhttps://seasonaljobs.dol.gov/jobs/${caseNumber}`;
+}
 
 function extractSeasonalJobs() {
   let email = null;
@@ -60,13 +74,18 @@ function extractSeasonalJobs() {
     companyName = companyMatch[1].trim();
   }
 
-  return { email, jobTitle, companyName, bodyText };
+  return { email, jobTitle, companyName, bodyText, source: seasonalJobsSource(bodyText) };
 }
 
 // ---------- CoolWorks (coolworks.com) ----------
 
 function isCoolWorks() {
   return location.hostname.endsWith('coolworks.com');
+}
+
+// Na vaga, o link é o da própria vaga; no perfil, o da empresa (as vagas da lista não têm página própria)
+function coolWorksSource() {
+  return `I found your job posting on CoolWorks.com:\nhttps://www.coolworks.com${location.pathname}`;
 }
 
 // JSON-LD da página aberta: JobPosting na vaga, Organization no perfil. É a fonte principal de cargo e empresa
@@ -112,7 +131,8 @@ function extractCoolWorks() {
     email,
     jobTitle: ld.title || textOf(frame.querySelector('h2, h3')) || 'Job Application',
     companyName: (ld.hiringOrganization || {}).name || textOf(frame.querySelector('a[href$="/profile"]')) || 'the company',
-    bodyText: textOf(frame)
+    bodyText: textOf(frame),
+    source: coolWorksSource()
   };
 }
 
@@ -137,7 +157,8 @@ function extractCoolWorksOpenings() {
     email,
     jobTitle: textOf(card.querySelector('h4')) || 'Job Application',
     companyName,
-    bodyText: textOf(card)
+    bodyText: textOf(card),
+    source: coolWorksSource()
   }));
 }
 
@@ -201,6 +222,15 @@ function pickTemplate(profiles, job) {
 // Configurações do popup que mudam o e-mail gerado (aiProvider: liga os textos com IA; a chave não passa por aqui)
 const EMAIL_SETTINGS = ['keywordProfiles', 'resumeLink', 'emailClient', 'gmailAccount', 'aiProvider'];
 
+// A origem da vaga vai logo depois da saudação: recrutador que recebe o e-mail direto achava que o candidato não tinha
+// visto vaga nenhuma. Corpo sem saudação: a origem abre o texto.
+function addJobSource(body, source) {
+  if (!source) return body;
+  const greeting = body.match(/^\s*(?:dear|hello|hi|greetings|good (?:morning|afternoon|evening)|to whom)\b[^\n]*\n+/i);
+  if (!greeting) return `${source}\n\n${body}`;
+  return `${greeting[0].trim()}\n\n${source}\n\n${body.slice(greeting[0].length)}`;
+}
+
 // aiBody: corpo escrito pela IA; sem ele, o modelo da palavra-chave. O assunto é o mesmo nos dois casos.
 function composeEmail(job, data, aiBody) {
   const profiles = data.keywordProfiles || {};
@@ -221,6 +251,8 @@ function composeEmail(job, data, aiBody) {
     selectedTemplate = selectedTemplate.replace(/\[Company\/Resort Name\]/gi, companyName);
     selectedTemplate = selectedTemplate.replace(/\[Company Name\]/gi, companyName);
   }
+
+  selectedTemplate = addJobSource(selectedTemplate, job.source);
 
   if (resumeLink) {
     selectedTemplate += `\n\nLink to my resume: ${resumeLink}`;
@@ -276,7 +308,8 @@ function requestAiEmail(job, done) {
     title: job.jobTitle === 'Job Application' ? '' : job.jobTitle,
     company: job.companyName === 'the company' ? '' : job.companyName,
     location: '',
-    description: job.bodyText
+    description: job.bodyText,
+    source: job.source || ''
   };
   try {
     chrome.runtime.sendMessage({ type: 'aiWrite', kind: 'email', job: aiJob }, (reply) => {

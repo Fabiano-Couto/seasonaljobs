@@ -35,7 +35,7 @@ Rules:
 - Reply with the requested text only, with nothing before or after it.`;
 
 const AI_TASKS = {
-  email: 'Write the body of an email applying for this job. Start with a greeting to the hiring team of the company (use "Dear Hiring Manager," when the company name is missing). Write 150 to 230 words. End with "Best regards," and the candidate\'s full name on the next line. Do not write a subject line and do not mention attachments or links: the resume link is added after your text.',
+  email: 'Write the body of an email applying for this job. Start with a greeting to the hiring team of the company (use "Dear Hiring Manager," when the company name is missing). Write 150 to 230 words. End with "Best regards," and the candidate\'s full name on the next line. Do not write a subject line and do not mention attachments or links: the resume link is added after your text. Do not say where the job was found and do not cite its case number: a sentence with both is added right after your greeting.',
   coverLetter: 'Write the text for the "Cover Letter" field of this job application form. Start with a greeting to the hiring team of the company (use "Dear Hiring Manager," when the company name is missing). Write 180 to 260 words. End with "Best regards," and the candidate\'s full name on the next line.'
 };
 
@@ -318,7 +318,8 @@ function saveAiRecentCalls() {
 // dois pedidos simultâneos não passam juntos pela conferência.
 async function aiWriteForTab(tabId, kind, job) {
   await loadAiRecentCalls();
-  const jobKey = `${tabId}|${(job && job.title) || ''}|${(job && job.company) || ''}`;
+  // source separa vagas iguais com números de caso diferentes; não vai para o provedor
+  const jobKey = [tabId, ...['title', 'company', 'source'].map(field => (job && job[field]) || '')].join('|');
   if (aiBusyJobs.has(jobKey)) return { error: 'A IA já está escrevendo o texto desta vaga' };
   const now = Date.now();
   aiRecentCalls = aiRecentCalls.filter(time => now - time < 3600000);

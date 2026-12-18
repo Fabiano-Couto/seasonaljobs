@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Seasonal Jobs Monitor",
-  "version": "1.5",
+  "version": "1.6",
   "description": "Avisa vagas novas do SeasonalJobs, CoolWorks e H2 Job Board e escreve a candidatura, com IA (Claude ou Gemini) se quiser.",
   "permissions": [
     "storage",

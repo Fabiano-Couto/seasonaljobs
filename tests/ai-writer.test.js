@@ -470,12 +470,13 @@ test('uma chamada por vez para cada vaga da aba; vagas diferentes da mesma aba e
   const second = await Promise.race([ctx.aiWriteForTab(7, 'email', JOB), flush().then(flush).then(() => 'pendente')]);
   assert.equal(second.error, 'A IA já está escrevendo o texto desta vaga');
   const otherCard = ctx.aiWriteForTab(7, 'email', { ...JOB, title: 'Housekeeper' });
+  const otherCase = ctx.aiWriteForTab(7, 'email', { ...JOB, source: 'ETA Case Number: H-400-00000-000002' });
   const otherTab = ctx.aiWriteForTab(8, 'email', JOB);
   await flush();
   await flush();
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   releases.forEach(release => release());
-  for (const reply of await Promise.all([first, otherCard, otherTab])) assert.ok(reply.text);
+  for (const reply of await Promise.all([first, otherCard, otherCase, otherTab])) assert.ok(reply.text);
 });
 
 test('no máximo 30 por hora, contados no storage.session (o service worker reinicia); IA desligada não conta', async () => {
@@ -608,7 +609,13 @@ test('módulo de IA que não carregou: a IA responde com erro e o service worker
   for (const type of ['aiWrite', 'aiTest']) {
     assert.deepEqual({ ...sendNow({ type, kind: 'email', job: JOB }) }, { error: 'O módulo de IA não carregou: recarregue a extensão' });
   }
-  assert.match(read('background', 'background.js'), /try \{\n\s+importScripts\(/);
+  assert.match(read('background', 'background.js'), /try \{\r?\n\s+importScripts\(/);
+});
+
+test('a IA não escreve a origem da vaga no e-mail: a extensão põe o número do caso e o link exatos', () => {
+  const source = read('background', 'ai.js');
+  const email = source.match(/^  email: '(.*)',\r?$/m)[1];
+  assert.match(email, /Do not say where the job was found and do not cite its case number/);
 });
 
 // ---------- content.js: e-mail com IA (SeasonalJobs e CoolWorks) ----------
@@ -692,7 +699,7 @@ test('IA ligada: 1º clique pede o texto, o link passa a levar o corpo da IA e o
   assert.equal(messages.length, 1);
   assert.equal(messages[0].type, 'aiWrite');
   assert.equal(messages[0].kind, 'email');
-  assert.deepEqual({ ...messages[0].job }, { title: 'Line Cook', company: 'Acme Resort', location: '', description: 'line cook wanted' });
+  assert.deepEqual({ ...messages[0].job }, { title: 'Line Cook', company: 'Acme Resort', location: '', description: 'line cook wanted', source: '' });
 
   assert.match(btn.attrs.href, /^https:\/\/mail\.google\.com\/mail\/\?view=cm/);
   assert.equal(decodedBody(btn.attrs.href), 'Corpo escrito pela IA.\n\nLink to my resume: https://drive.google.com/cv');
@@ -702,6 +709,14 @@ test('IA ligada: 1º clique pede o texto, o link passa a levar o corpo da IA e o
   // 2º clique: segue o link, sem pedir outro texto
   assert.equal(btn.click().defaultPrevented, false);
   assert.equal(messages.length, 1);
+});
+
+test('a origem vai no pedido (separa vagas iguais com casos diferentes) e no e-mail escrito pela IA', () => {
+  const { ctx, messages, body } = loadContent({ stored: { ...EMAIL_SETTINGS, aiProvider: 'claude' }, reply: { text: 'Dear Team,\n\nI cook.' } });
+  ctx.createApplyButton({ ...PAGE_JOB, source: 'Vaga H-400' }, 'chave');
+  body.children[0].click();
+  assert.equal(messages[0].job.source, 'Vaga H-400');
+  assert.equal(decodedBody(body.children[0].attrs.href), 'Dear Team,\n\nVaga H-400\n\nI cook.\n\nLink to my resume: https://drive.google.com/cv');
 });
 
 test('IA falhou: o link leva o modelo da palavra-chave e o botão mostra o motivo, sem HTML do motivo', () => {

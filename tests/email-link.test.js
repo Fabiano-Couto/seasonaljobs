@@ -208,3 +208,24 @@ test('perfil com várias vagas: um botão em cada card e o flutuante vira a dica
   assert.match(body.children[0].innerHTML, /2 vagas nesta empresa/);
   assert.equal(body.children[0].href, '#job-openings');
 });
+
+// ---------- Origem da vaga (pedido de 18/12/2026) ----------
+
+const SOURCE = 'I found your job posting on CoolWorks.com:\nhttps://www.coolworks.com/acme/help-wanted/1';
+
+test('a origem da vaga entra depois da saudação, no modelo e no texto da IA, e o link do currículo segue no fim', () => {
+  const { ctx } = loadContentScript();
+  const withSource = { ...job, source: SOURCE };
+  const RESUME = '\n\nLink to my resume: https://drive.google.com/cv';
+  assert.equal(ctx.composeEmail(withSource, settings).body,
+    `Dear Hiring Manager,\n\n${SOURCE}\n\nI want the Line Cook job at Acme Resort & Spa.${RESUME}`);
+  assert.equal(ctx.composeEmail(withSource, settings, 'Dear Hiring Team at Acme,\n\nI cook.\n\nBest regards,\nAna').body,
+    `Dear Hiring Team at Acme,\n\n${SOURCE}\n\nI cook.\n\nBest regards,\nAna${RESUME}`);
+});
+
+test('corpo sem saudação: a origem abre o texto e nada do modelo se perde', () => {
+  const { ctx } = loadContentScript();
+  for (const body of ['I want this job.\n\nThank you.', 'Dear Hiring Manager, I want this job.', 'History of my work.\nThank you.']) {
+    assert.equal(ctx.addJobSource(body, SOURCE), `${SOURCE}\n\n${body}`);
+  }
+});

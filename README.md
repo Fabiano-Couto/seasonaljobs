@@ -30,6 +30,7 @@ O **Seasonal Jobs Monitor** foi desenvolvido para dar velocidade e inteligência
 ### ⚡ Botão "Candidatar-se Agora"
 - Ao abrir qualquer vaga compatível, um botão flutuante e verde surgirá na tela. Com apenas um clique, o e-mail abre com o destinatário, assunto (ex: `Application for Landscaper at Ortega's Lawn`) e o corpo 100% prontos para enviar!
 - **Na CoolWorks:** o botão aparece na página da vaga (quando ela informa um e-mail — vaga que só tem "Apply Now" para um sistema externo não ganha botão) e em **cada vaga da lista do perfil da empresa**. Em perfil com várias vagas, o botão flutuante vira um aviso que leva até a lista.
+- **Origem da vaga no e-mail:** logo depois da saudação, o e-mail diz onde a vaga foi encontrada, com o link dela — no SeasonalJobs, também o **ETA Case Number** (ex: `I found your job posting on SeasonalJobs.dol.gov, the U.S. Department of Labor website (ETA Case Number: H-400-00000-000000)`). Quem escreve essa frase é a extensão, com ou sem IA.
 - **Gmail ou Outlook:** no popup, em "Enviar a candidatura pelo", escolha **Gmail** (padrão — abre a tela "Escrever" numa aba do Chrome) ou o **app de e-mail do Windows** (link `mailto:`, normalmente o Outlook). Com mais de uma conta Google no Chrome, informe a conta do Gmail que deve enviar; em branco, vale a conta principal.
 
 ### 📝 H2 Job Board: textos da candidatura
@@ -84,11 +85,11 @@ Sem dependências — só o Node (18 ou mais novo):
 node --test tests/
 ```
 
-- `tests/email-link.test.js` — link do botão (Gmail ou `mailto:`), conta do Gmail, aba nova, botões refeitos ao mudar a configuração, palavra-chave do título vencendo a da descrição, botões do perfil (uma vaga ou várias).
+- `tests/email-link.test.js` — link do botão (Gmail ou `mailto:`), conta do Gmail, aba nova, botões refeitos ao mudar a configuração, palavra-chave do título vencendo a da descrição, botões do perfil (uma vaga ou várias), origem da vaga depois da saudação.
 - `tests/coolworks-job.test.js` — cargo e empresa lidos das páginas de vaga e de perfil da CoolWorks (JSON-LD primeiro, HTML como reserva), com o JSON-LD real em `tests/fixtures/`.
 - `tests/coolworks-monitor.test.js` — monitor da página J1/H2B: registro inicial, perfil que falha ou devolve página de bloqueio, perfil sem vagas, atributos do HTML em outra ordem, empresa nova, limite da memória, decodificação de títulos e endereços, cookies nas consultas, migração do liga/desliga na instalação e na atualização, clique nas notificações (cards reais em `tests/fixtures/`).
 - `tests/coolworks-job.test.js` também cobre a vaga sem e-mail (só "Apply Now"), que não ganha botão.
-- `tests/seasonaljobs-page.test.js` — leitura da página de vaga do SeasonalJobs (e-mail, cargo, empresa) com uma leitura do texto por verificação.
+- `tests/seasonaljobs-page.test.js` — leitura da página de vaga do SeasonalJobs (e-mail, cargo, empresa, número do caso) com uma leitura do texto por verificação.
 - `tests/new-jobs-list.test.js` — lista de vagas novas no popup e na aba dedicada (`?view=jobs`): exibição, contagem de não abertas, marcação de vaga já aberta ao clicar, botão Limpar e botão Abrir em aba.
 - `tests/h2jobboard.test.js` — H2 Job Board: leitura da vaga (dados reais em `tests/fixtures/`), carta por tipo de vaga, exigências, preenchimento sem trocar o texto do usuário, perfil pessoal fora do git.
 - `tests/ai-writer.test.js` — textos com IA: pedido ao Claude pelo SDK real (com `fetch` falso) e ao Gemini, cada erro da API virando aviso, falha caindo no texto padrão, dois cliques do e-mail, carta do H2, popup (chave mascarada, campo vazio mantém a chave, PDF recusado acima de 4 MB), cofre (`lib/vault.js`, com IndexedDB falso), clique de verdade, limite por aba e por hora, prazo de 2 minutos e guardas de que a chave e o PDF não passam pelo `chrome.storage`.
