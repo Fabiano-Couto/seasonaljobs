@@ -296,7 +296,8 @@ function setupAiButton(btn, job, data, show) {
   let busy = false;
   const onClick = (e) => {
     e.preventDefault();
-    if (busy) return;
+    // Só clique de verdade: um script do site não pode disparar chamadas cobradas na conta do usuário
+    if (busy || !e.isTrusted) return;
     busy = true;
     show('writing');
     requestAiEmail(job, (reply) => {

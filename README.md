@@ -41,10 +41,11 @@ O **Seasonal Jobs Monitor** foi desenvolvido para dar velocidade e inteligência
 - Com a sua chave de API do **Claude** (Anthropic) ou do **Gemini** (Google), a IA lê o anúncio e o seu currículo e escreve **o corpo do e-mail da candidatura** (SeasonalJobs e CoolWorks) e **a Cover Letter do H2 Job Board**. Estudos, experiência e redes do H2 continuam os do `perfil/h2-perfil.json`.
 - No e-mail, o botão tem dois cliques: **"✨ Escrever com IA"** pede o texto e, quando ele chega, o botão vira **"🚀 Candidatar-se Agora · Texto da IA"**, que abre o e-mail. O assunto e o link do currículo são os de sempre.
 - No H2 Job Board, a carta da IA fica guardada enquanto a página estiver aberta: clicar de novo (inclusive para substituir texto seu) reaproveita a mesma carta, sem outra cobrança. Para uma carta nova, recarregue a página.
-- **Se a IA falhar** (chave errada, sem saldo, limite de uso, sem internet), entra o texto padrão e o botão mostra o motivo.
+- **Se a IA falhar** (chave errada, sem saldo, limite de uso, sem internet), entra o texto padrão e o botão mostra o motivo. No e-mail, o clique seguinte abre esse texto padrão; para tentar a IA de novo, recarregue a página. No H2, o clique seguinte já tenta a IA de novo.
 - A IA recebe o PDF do currículo e os fatos do `perfil/h2-perfil.json`, com a instrução de usar só o que está neles e nunca inventar experiência.
 - **Claude:** modelo padrão `claude-opus-5-5`, pelo SDK oficial. Os *fallbacks* do servidor estão ligados: se o filtro de segurança recusar o pedido por engano, a própria API refaz o pedido em outro modelo. **Gemini:** modelo padrão `gemini-4-hydrogen`, com `store: false`, para o Google não guardar a conversa. O modelo pode ser trocado no popup.
-- **Privacidade e custo:** o anúncio e o seu currículo vão para o provedor escolhido, e cada texto é cobrado na sua conta dele (no Claude Opus 5.5, uns US$ 0,05 por texto). A chave fica no armazenamento local da extensão, sem criptografia. Os sites não têm acesso a ele; dentro da extensão, só o popup e o service worker leem a chave (um teste garante que os scripts que rodam nas páginas não a leem), e o popup mostra só os 4 últimos caracteres.
+- **Privacidade e custo:** o anúncio e o seu currículo vão para o provedor escolhido, e cada texto é cobrado na sua conta dele (no Claude Opus 5.5, uns US$ 0,05 por texto). A chave e o PDF ficam num banco interno da extensão (IndexedDB), sem criptografia, que só o popup e o service worker alcançam: nem os sites nem os scripts da extensão que rodam dentro das páginas chegam a eles. O popup mostra só os 4 últimos caracteres da chave.
+- **Proteção da conta:** a IA só é chamada por clique de verdade (um script do site não consegue disparar), uma chamada por aba de cada vez e no máximo 30 textos por hora. Cada chamada espera no máximo 2 minutos.
 
 ---
 
@@ -70,7 +71,7 @@ Tudo no popup é salvo automaticamente, na hora — não há botão de salvar.
 5. **Variáveis:** no texto do e-mail, use `[Job Title]` e `[Company Name]` (ou `[Company/Resort Name]`); a extensão troca pelos dados da vaga na hora do clique.
 6. **Sites monitorados:** ligue ou desligue o SeasonalJobs, a CoolWorks · J1/H2B e o H2 Job Board. O nome do site abre a página dele.
 7. Navegue até [seasonaljobs.dol.gov](https://seasonaljobs.dol.gov) ou [a página J1/H2B da CoolWorks](https://www.coolworks.com/international-job-seekers) e abra uma vaga.
-8. **Textos com IA (opcional):** em "Textos com IA", escolha Claude ou Gemini, cole a chave e clique em **Salvar** (campo vazio mantém a chave salva; "Apagar chave" remove), carregue o currículo em PDF (até 4 MB) e clique em **Testar a chave**.
+8. **Textos com IA (opcional):** em "Textos com IA", escolha Claude ou Gemini, cole a chave e clique em **Salvar** (campo vazio mantém a chave salva; "Apagar chave" remove), carregue o currículo em PDF (até 4 MB) e clique em **Testar a chave** (manda um PDF em branco, não o currículo, e custa menos de um centavo).
 9. **H2 Job Board:** copie `perfil/h2-perfil.exemplo.json` para `perfil/h2-perfil.json` e escreva nele os seus dados. O arquivo fica fora do git e é lido a cada clique (não precisa recarregar a extensão). Marcadores da carta: `[Job Title]`, `[Company Name]`, `[In State]`, `[Name]`, `[Intro]`, `[Skills]`, `[Extras]` e `[Requirements]`; `[List]` é a lista montada pelo anúncio.
 
 ---
@@ -90,7 +91,7 @@ node --test tests/
 - `tests/seasonaljobs-page.test.js` — leitura da página de vaga do SeasonalJobs (e-mail, cargo, empresa) com uma leitura do texto por verificação.
 - `tests/new-jobs-list.test.js` — lista de vagas novas no popup e na aba dedicada (`?view=jobs`): exibição, contagem de não abertas, marcação de vaga já aberta ao clicar, botão Limpar e botão Abrir em aba.
 - `tests/h2jobboard.test.js` — H2 Job Board: leitura da vaga (dados reais em `tests/fixtures/`), carta por tipo de vaga, exigências, preenchimento sem trocar o texto do usuário, perfil pessoal fora do git.
-- `tests/ai-writer.test.js` — textos com IA: pedido ao Claude pelo SDK real (com `fetch` falso) e ao Gemini, cada erro da API virando aviso, falha caindo no texto padrão, dois cliques do e-mail, carta do H2, popup (chave mascarada, campo vazio mantém a chave) e guardas de que a chave não sai do service worker.
+- `tests/ai-writer.test.js` — textos com IA: pedido ao Claude pelo SDK real (com `fetch` falso) e ao Gemini, cada erro da API virando aviso, falha caindo no texto padrão, dois cliques do e-mail, carta do H2, popup (chave mascarada, campo vazio mantém a chave, PDF recusado acima de 4 MB), cofre (`lib/vault.js`, com IndexedDB falso), clique de verdade, limite por aba e por hora, prazo de 2 minutos e guardas de que a chave e o PDF não passam pelo `chrome.storage`.
 - `tests/h2jobboard-monitor.test.js` — monitor do H2 Job Board (lista real em `tests/fixtures/`): registro inicial, vaga nova, vaga antiga que sobe de página, várias páginas, falhas, clique na notificação e liga/desliga.
 
 ### SDK do Claude (`vendor/anthropic-sdk.js`)

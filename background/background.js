@@ -1,6 +1,14 @@
-// Textos com IA: SDK oficial do Claude (gerado por scripts/build-vendor.mjs) e o módulo que chama Claude ou Gemini.
-// Os testes não têm importScripts e carregam os dois arquivos por conta própria.
-if (typeof importScripts === 'function') importScripts('/vendor/anthropic-sdk.js', '/background/ai.js');
+// Textos com IA: cofre da chave e do PDF, SDK oficial do Claude (gerado por scripts/build-vendor.mjs) e o módulo que
+// chama Claude ou Gemini. Falha ao carregar não pode derrubar o monitor de vagas: a IA responde com erro e o resto
+// segue. Os testes não têm importScripts e carregam os arquivos por conta própria.
+if (typeof importScripts === 'function') {
+  try {
+    importScripts('/lib/vault.js', '/vendor/anthropic-sdk.js', '/background/ai.js');
+  } catch (e) {
+    console.error('Textos com IA: não consegui carregar o módulo', e && e.name);
+  }
+}
+const AI_NOT_LOADED = { error: 'O módulo de IA não carregou: recarregue a extensão' };
 
 const API_URL = 'https://api.seasonaljobs.dol.gov/datahub/search?api-version=2020-06-30';
 const SITE_URL = 'https://seasonaljobs.dol.gov';
@@ -82,10 +90,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   // Textos com IA: a resposta leva só { text }, { error } ou { disabled } — a chave nunca sai do service worker
   if (msg && msg.type === 'aiWrite') {
-    aiWrite(msg.kind, msg.job).then(sendResponse);
+    if (typeof aiWriteForTab !== 'function') { sendResponse(AI_NOT_LOADED); return; }
+    aiWriteForTab(sender && sender.tab ? sender.tab.id : 'extensão', msg.kind, msg.job).then(sendResponse);
     return true;
   }
   if (msg && msg.type === 'aiTest') {
+    if (typeof aiTest !== 'function') { sendResponse(AI_NOT_LOADED); return; }
     aiTest().then(sendResponse);
     return true;
   }

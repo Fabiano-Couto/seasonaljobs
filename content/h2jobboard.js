@@ -305,16 +305,23 @@ function requestH2Letter(job, done) {
   }
 }
 
+// Estado da IA para o rodapé do botão: sem isso, campo faltando ou texto do usuário escondiam a falha da IA
+function h2AiNote(ai) {
+  if (!ai) return '';
+  if (ai.error) return ` · IA falhou: ${ai.error}`;
+  return ai.text ? ' · carta da IA' : '';
+}
+
 // ai: null sem IA; senão a resposta dela ({ text } ou { error })
 function finishH2Fill(btn, form, texts, overwrite, ai) {
   btn.dataset.busy = '';
   try {
     const result = fillH2Fields(findH2Fields(form), texts, overwrite);
     if (result.missing) {
-      setH2Button(btn, `⚠️ ${result.missing} campo(s) não encontrado(s)`, 'Confira a tela antes do Next', '#b45309');
+      setH2Button(btn, `⚠️ ${result.missing} campo(s) não encontrado(s)`, `Confira a tela antes do Next${h2AiNote(ai)}`, '#b45309');
     } else if (result.kept) {
       btn.dataset.overwrite = 'yes';
-      setH2Button(btn, `${result.kept} campo(s) já tinham texto seu`, 'Clique de novo para substituir', '#b45309');
+      setH2Button(btn, `${result.kept} campo(s) já tinham texto seu`, `Clique de novo para substituir${h2AiNote(ai)}`, '#b45309');
     } else if (ai && ai.error) {
       setH2Button(btn, `⚠️ IA falhou: ${ai.error}`, 'Carta padrão preenchida · revise e clique em Next', '#b45309');
     } else if (ai && ai.text) {
@@ -355,7 +362,8 @@ function checkH2Page() {
     z-index: 2147483647 !important;
   `;
   setH2Button(created, '✍️ Preencher para esta vaga', 'Carta, estudos, experiência e redes');
-  created.addEventListener('click', () => onH2Click(created));
+  // Só clique de verdade: um script do site não pode disparar chamadas cobradas na conta do usuário
+  created.addEventListener('click', (e) => { if (e.isTrusted) onH2Click(created); });
   document.body.appendChild(created);
 }
 

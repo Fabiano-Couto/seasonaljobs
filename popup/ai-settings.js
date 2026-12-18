@@ -2,7 +2,8 @@
 // os testes de um não dependam do HTML do outro.
 //
 // A chave só é mostrada como "salva, termina em …1234". Campo vazio não apaga a chave salva: para isso há o botão
-// Apagar chave. O valor nunca vai para console, mensagem de erro ou tela.
+// Apagar chave. O valor nunca vai para console, mensagem de erro ou tela. Chave e PDF ficam no cofre (lib/vault.js),
+// fora do chrome.storage.local, que os scripts das páginas leem; provedor e modelo seguem no storage.local.
 
 // Mesmos padrões do background/ai.js (o popup não carrega aquele arquivo); um teste confere que são iguais
 const AI_POPUP_DEFAULT_MODELS = { claude: 'claude-opus-5-5', gemini: 'gemini-4-hydrogen' };
@@ -66,23 +67,28 @@ function initAiSettings(doc) {
     modelInput.placeholder = AI_POPUP_DEFAULT_MODELS[provider];
     const keyName = aiKeyStorageName(provider);
     const modelName = aiModelStorageName(provider);
-    chrome.storage.local.get([keyName, modelName, 'resumePdf'], (data) => {
-      setStatus(keyStatus, describeSavedKey(data[keyName]), data[keyName] ? 'ok' : '');
-      keyClear.classList.toggle('hidden', !data[keyName]);
+    chrome.storage.local.get([modelName], (data) => {
       modelInput.value = data[modelName] || '';
-      setStatus(pdfStatus, describeResume(data.resumePdf), data.resumePdf ? 'ok' : '');
-      pdfClear.classList.toggle('hidden', !data.resumePdf);
     });
+    vaultGet([keyName, 'resumePdf']).then((secrets) => {
+      setStatus(keyStatus, describeSavedKey(secrets[keyName]), secrets[keyName] ? 'ok' : '');
+      keyClear.classList.toggle('hidden', !secrets[keyName]);
+      setStatus(pdfStatus, describeResume(secrets.resumePdf), secrets.resumePdf ? 'ok' : '');
+      pdfClear.classList.toggle('hidden', !secrets.resumePdf);
+    }).catch(() => setStatus(keyStatus, 'Não consegui ler a chave salva', 'error'));
   }
 
-  // Grava a chave digitada; campo vazio mantém a salva. done(true) quando havia chave nova.
+  // Grava a chave digitada; campo vazio mantém a salva. done recebe 'saved', 'empty' ou 'failed'.
   function saveKey(done) {
     const typed = keyInput.value.trim();
-    if (!typed) return done(false);
-    chrome.storage.local.set({ [aiKeyStorageName(current())]: typed }, () => {
+    if (!typed) return done('empty');
+    vaultSet({ [aiKeyStorageName(current())]: typed }).then(() => {
       keyInput.value = '';
       render();
-      done(true);
+      done('saved');
+    }).catch(() => {
+      setStatus(keyStatus, 'Não consegui guardar a chave', 'error');
+      done('failed');
     });
   }
 
@@ -98,11 +104,11 @@ function initAiSettings(doc) {
   });
 
   $('ai-key-save').addEventListener('click', () => {
-    saveKey(saved => { if (!saved) setStatus(testStatus, 'Cole a chave no campo antes de salvar', 'error'); });
+    saveKey(state => { if (state === 'empty') setStatus(testStatus, 'Cole a chave no campo antes de salvar', 'error'); });
   });
 
   keyClear.addEventListener('click', () => {
-    chrome.storage.local.remove(aiKeyStorageName(current()), render);
+    vaultRemove(aiKeyStorageName(current())).then(render, render);
   });
 
   modelInput.addEventListener('change', () => {
@@ -127,24 +133,23 @@ function initAiSettings(doc) {
     const reader = new FileReader();
     reader.onload = () => {
       const resumePdf = { name: file.name, size: file.size, data: base64FromDataUrl(reader.result) };
-      chrome.storage.local.set({ resumePdf }, () => {
-        if (chrome.runtime.lastError) setStatus(pdfStatus, 'Não consegui guardar o PDF', 'error');
-        else render();
-      });
+      vaultSet({ resumePdf }).then(render, () => setStatus(pdfStatus, 'Não consegui guardar o PDF', 'error'));
     };
     reader.onerror = () => setStatus(pdfStatus, 'Não consegui ler o PDF', 'error');
     reader.readAsDataURL(file);
   });
 
   pdfClear.addEventListener('click', () => {
-    chrome.storage.local.remove('resumePdf', render);
+    vaultRemove('resumePdf').then(render, render);
   });
 
   // Chave colada e ainda não salva entra antes do teste
   testBtn.addEventListener('click', () => {
     testBtn.disabled = true;
     setStatus(testStatus, 'Testando…');
-    saveKey(() => {
+    saveKey((state) => {
+      if (state === 'failed') { testBtn.disabled = false; return; }
+      setStatus(testStatus, 'Testando…'); // o render() da chave recém-salva limpa o status
       chrome.runtime.sendMessage({ type: 'aiTest' }, (reply) => {
         testBtn.disabled = false;
         if (chrome.runtime.lastError || !reply) setStatus(testStatus, 'A extensão não respondeu', 'error');

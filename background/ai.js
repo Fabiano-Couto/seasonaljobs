@@ -1,8 +1,8 @@
 // Textos com IA (Claude ou Gemini): o service worker lê a vaga que o content script mandou, junta o currículo (PDF
 // carregado no popup) e os fatos do perfil (perfil/h2-perfil.json) e pede o texto ao provedor escolhido no popup.
 //
-// A chave fica no chrome.storage.local e só este arquivo e o popup a leem: o content script recebe { text } ou
-// { error }, nunca a chave (um teste garante que content/*.js não lê aiKey), e nenhum console.* a recebe.
+// A chave e o PDF ficam no cofre da extensão (lib/vault.js, IndexedDB), que os content scripts não alcançam; o
+// content script recebe { text } ou { error }, nunca a chave, e nenhum console.* a recebe.
 // Mensagens de erro em português e seguras para a tela; a do provedor entra só no erro 400, que não traz a chave.
 //
 // As duas chamadas são por streaming: o Chrome encerra o service worker quando a resposta de um fetch() leva mais de
@@ -10,11 +10,16 @@
 
 const AI_DEFAULT_MODELS = { claude: 'claude-opus-5-5', gemini: 'gemini-4-hydrogen' };
 const AI_PROVIDER_NAMES = { claude: 'Claude', gemini: 'Gemini' };
-const AI_SETTINGS = ['aiProvider', 'aiKeyClaude', 'aiKeyGemini', 'aiModelClaude', 'aiModelGemini', 'resumePdf'];
+const AI_SETTINGS = ['aiProvider', 'aiModelClaude', 'aiModelGemini']; // chrome.storage.local: nada secreto
+const AI_SECRETS = ['aiKeyClaude', 'aiKeyGemini', 'resumePdf']; // cofre (lib/vault.js)
 const AI_JOB_TEXT_LIMIT = 15000; // a página do SeasonalJobs traz o anúncio inteiro e mais o resto da tela
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const GEMINI_API_REVISION = '2026-05-20';
 const KEEPALIVE_MS = 20000;
+const AI_TIMEOUT_MS = 120000; // conexão travada não pode deixar o botão em "Escrevendo…" para sempre
+const AI_MAX_PER_HOUR = 30;
+// PDF de uma página em branco: o Testar confere também o formato do anexo, sem mandar o currículo
+const AI_TEST_PDF = 'JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBvYmo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlwZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgMzAwIDEwMF0+PmVuZG9iagp0cmFpbGVyPDwvUm9vdCAxIDAgUj4+CiUlRU9GCg==';
 
 // Erro com mensagem já pronta para a tela
 class AiError extends Error {}
@@ -34,9 +39,10 @@ const AI_TASKS = {
   coverLetter: 'Write the text for the "Cover Letter" field of this job application form. Start with a greeting to the hiring team of the company (use "Dear Hiring Manager," when the company name is missing). Write 180 to 260 words. End with "Best regards," and the candidate\'s full name on the next line.'
 };
 
-// O anúncio vem de um site: tirar a etiqueta de fechamento impede que ele "saia" do bloco e se passe por instrução
+// O anúncio vem de um site: sem as etiquetas dos blocos (em qualquer grafia), ele não consegue "sair" do bloco da vaga
+// nem forjar um bloco de fatos do candidato
 function aiCleanJobText(text) {
-  return String(text || '').replace(/<\/?job_posting>/gi, ' ').slice(0, AI_JOB_TEXT_LIMIT);
+  return String(text || '').replace(/<\s*\/?\s*(job_posting|candidate_facts)\b[^>]*>/gi, ' ').slice(0, AI_JOB_TEXT_LIMIT);
 }
 
 function buildAiPrompt(kind, job, profile) {
@@ -65,6 +71,7 @@ function buildAiPrompt(kind, job, profile) {
 
 function translateClaudeError(err, Anthropic) {
   if (err instanceof AiError) return err;
+  if (err instanceof Anthropic.APIConnectionTimeoutError) return new AiError('O Claude demorou demais para responder: tente de novo');
   if (err instanceof Anthropic.AuthenticationError) return new AiError('Chave do Claude inválida: confira no popup');
   if (err instanceof Anthropic.PermissionDeniedError) return new AiError('A chave do Claude não tem permissão para este modelo');
   if (err instanceof Anthropic.NotFoundError) return new AiError('Modelo do Claude não encontrado: confira o nome no popup');
@@ -83,7 +90,7 @@ function translateClaudeError(err, Anthropic) {
 async function callClaude({ key, model, system, pdf, text, maxTokens }) {
   const { Anthropic } = self.AnthropicSDK;
   // dangerouslyAllowBrowser: a chave é do próprio usuário e fica no navegador dele; nenhuma página tem acesso a ela
-  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 1 });
+  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 1, timeout: AI_TIMEOUT_MS });
   const content = [];
   if (pdf) content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } });
   content.push({ type: 'text', text });
@@ -146,7 +153,16 @@ function geminiTextFromStream(raw) {
     }
     if (event.event_type === 'interaction.completed') completed = event.interaction;
   }
+  assertGeminiComplete(completed);
   return out || geminiTextFromInteraction(completed);
+}
+
+const GEMINI_TIMEOUT = 'O Gemini demorou demais para responder: tente de novo';
+
+// Interação que não terminou (limite de tokens, corte de segurança) devolveria um texto pela metade
+function assertGeminiComplete(interaction) {
+  const status = interaction && interaction.status;
+  if (status && status !== 'completed') throw new AiError(`O texto do Gemini saiu incompleto (${status})`);
 }
 
 async function callGemini({ key, model, system, pdf, text, maxTokens }) {
@@ -160,10 +176,11 @@ async function callGemini({ key, model, system, pdf, text, maxTokens }) {
       method: 'POST',
       headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': GEMINI_API_REVISION },
       // store: false — sem isso o Google guarda a conversa (currículo junto) por até 55 dias
-      body: JSON.stringify({ model, store: false, stream: true, system_instruction: system, input, generation_config: { max_output_tokens: maxTokens } })
+      body: JSON.stringify({ model, store: false, stream: true, system_instruction: system, input, generation_config: { max_output_tokens: maxTokens } }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS)
     });
   } catch (err) {
-    throw new AiError('Sem conexão com a API do Gemini');
+    throw new AiError(err && err.name === 'TimeoutError' ? GEMINI_TIMEOUT : 'Sem conexão com a API do Gemini');
   }
 
   if (!res.ok) {
@@ -183,7 +200,7 @@ async function callGemini({ key, model, system, pdf, text, maxTokens }) {
   try {
     raw = await res.text();
   } catch (err) {
-    throw new AiError('A conexão com o Gemini caiu no meio da resposta');
+    throw new AiError(err && err.name === 'TimeoutError' ? GEMINI_TIMEOUT : 'A conexão com o Gemini caiu no meio da resposta');
   }
   let out;
   if (/event-stream/i.test(res.headers.get('content-type') || '')) {
@@ -192,6 +209,7 @@ async function callGemini({ key, model, system, pdf, text, maxTokens }) {
     // Resposta inteira de uma vez (se o servidor não fizer streaming)
     let data = null;
     try { data = JSON.parse(raw); } catch (e) { /* corpo inválido: fica sem texto */ }
+    assertGeminiComplete(data);
     out = geminiTextFromInteraction(data);
   }
   out = out.trim();
@@ -205,12 +223,13 @@ async function readAiSettings() {
   const data = await chrome.storage.local.get(AI_SETTINGS);
   const provider = data.aiProvider === 'claude' || data.aiProvider === 'gemini' ? data.aiProvider : '';
   if (!provider) return null;
+  const secrets = await vaultGet(AI_SECRETS);
   const suffix = provider === 'claude' ? 'Claude' : 'Gemini';
   return {
     provider,
-    key: String(data[`aiKey${suffix}`] || '').trim(),
+    key: String(secrets[`aiKey${suffix}`] || '').trim(),
     model: String(data[`aiModel${suffix}`] || '').trim() || AI_DEFAULT_MODELS[provider],
-    pdf: data.resumePdf && data.resumePdf.data ? data.resumePdf.data : ''
+    pdf: secrets.resumePdf && secrets.resumePdf.data ? secrets.resumePdf.data : ''
   };
 }
 
@@ -228,7 +247,7 @@ async function callProvider(settings, request) {
 // kind: 'email' | 'coverLetter'. Devolve { text }, { error } ou { disabled: true } (IA desligada no popup).
 async function aiWrite(kind, job) {
   try {
-    if (!AI_TASKS[kind]) throw new AiError('Pedido de texto desconhecido');
+    if (!Object.hasOwn(AI_TASKS, kind)) throw new AiError('Pedido de texto desconhecido');
     const settings = await readAiSettings();
     if (!settings) return { disabled: true };
     if (!settings.key) throw new AiError(`Falta a chave do ${AI_PROVIDER_NAMES[settings.provider]} no popup`);
@@ -255,11 +274,33 @@ async function aiTest() {
     const settings = await readAiSettings();
     if (!settings) return { error: 'Escolha o Claude ou o Gemini antes de testar' };
     if (!settings.key) throw new AiError(`Falta a chave do ${AI_PROVIDER_NAMES[settings.provider]}`);
-    await callProvider(settings, { system: 'Reply with the single word OK.', pdf: '', text: 'Connection test.', maxTokens: 2000 });
+    await callProvider(settings, { system: 'Reply with the single word OK.', pdf: AI_TEST_PDF, text: 'Connection test.', maxTokens: 2000 });
     return { ok: true, provider: AI_PROVIDER_NAMES[settings.provider], model: settings.model };
   } catch (err) {
     if (err instanceof AiError) return { error: err.message };
     console.error('IA: erro inesperado no teste', err && err.name);
     return { error: 'Erro inesperado na IA' };
+  }
+}
+
+// Porta de entrada das páginas: uma chamada por aba de cada vez e no máximo AI_MAX_PER_HOUR por hora. Os botões só
+// respondem a clique de verdade (isTrusted), mas um script do site que recriasse botões não pode gerar cobrança em
+// série. A contagem vive na memória do service worker, que fica acordado enquanto há chamada em andamento.
+const aiBusyTabs = new Set();
+let aiRecentCalls = [];
+
+async function aiWriteForTab(tabId, kind, job) {
+  if (aiBusyTabs.has(tabId)) return { error: 'A IA já está escrevendo um texto nesta aba' };
+  const now = Date.now();
+  aiRecentCalls = aiRecentCalls.filter(time => now - time < 3600000);
+  if (aiRecentCalls.length >= AI_MAX_PER_HOUR) return { error: `Limite da extensão: ${AI_MAX_PER_HOUR} textos por hora` };
+  aiBusyTabs.add(tabId);
+  aiRecentCalls.push(now);
+  try {
+    const reply = await aiWrite(kind, job);
+    if (reply.disabled) aiRecentCalls.splice(aiRecentCalls.indexOf(now), 1); // IA desligada: nada foi cobrado
+    return reply;
+  } finally {
+    aiBusyTabs.delete(tabId);
   }
 }
