@@ -1,3 +1,7 @@
+// Textos com IA: SDK oficial do Claude (gerado por scripts/build-vendor.mjs) e o módulo que chama Claude ou Gemini.
+// Os testes não têm importScripts e carregam os dois arquivos por conta própria.
+if (typeof importScripts === 'function') importScripts('/vendor/anthropic-sdk.js', '/background/ai.js');
+
 const API_URL = 'https://api.seasonaljobs.dol.gov/datahub/search?api-version=2020-06-30';
 const SITE_URL = 'https://seasonaljobs.dol.gov';
 const COOLWORKS_URL = 'https://www.coolworks.com';
@@ -65,7 +69,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
-// Popup pede verificação imediata (botão "Verificar agora", ao adicionar vaga e ao ligar um site)
+// Popup pede verificação imediata (botão "Verificar agora", ao adicionar vaga e ao ligar um site);
+// as páginas pedem o perfil do H2 Job Board e os textos com IA
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'checkNow') {
     checkNewJobs().then(sendResponse);
@@ -73,6 +78,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg && msg.type === 'getH2Profile') {
     readH2Profile().then(sendResponse);
+    return true;
+  }
+  // Textos com IA: a resposta leva só { text }, { error } ou { disabled } — a chave nunca sai do service worker
+  if (msg && msg.type === 'aiWrite') {
+    aiWrite(msg.kind, msg.job).then(sendResponse);
+    return true;
+  }
+  if (msg && msg.type === 'aiTest') {
+    aiTest().then(sendResponse);
     return true;
   }
 });

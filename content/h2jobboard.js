@@ -231,7 +231,13 @@ function setH2Button(btn, title, detail, color = '#2e8540') {
   btn.style.setProperty('background-color', color, 'important');
 }
 
+// Carta da IA já escrita (e cobrada) para cada vaga desta página: o clique de "substituir" e os cliques seguintes
+// reaproveitam a mesma carta em vez de pagar outra. Uma carta nova pede recarregar a página.
+const h2AiLetters = new Map();
+
 function onH2Click(btn) {
+  // Trava já no clique: dois cliques rápidos passariam juntos pela leitura do perfil e pediriam duas cartas
+  if (btn.dataset.busy === 'yes') return;
   const overwrite = btn.dataset.overwrite === 'yes';
   btn.dataset.overwrite = '';
   // Extensão recarregada com a página aberta: este script ficou sem ligação com ela
@@ -239,33 +245,87 @@ function onH2Click(btn) {
     setH2Button(btn, '⚠️ A extensão foi recarregada', 'Recarregue esta página (F5)', '#d32f2f');
     return;
   }
+  btn.dataset.busy = 'yes';
+  const fail = (title, detail) => {
+    btn.dataset.busy = '';
+    setH2Button(btn, title, detail, '#d32f2f');
+  };
   // O perfil é lido a cada clique: dá para ajustar o arquivo e clicar de novo, sem recarregar a extensão
   chrome.runtime.sendMessage({ type: 'getH2Profile' }, (reply) => {
     try {
       if (chrome.runtime.lastError || !reply || !reply.profile) {
-        setH2Button(btn, '⚠️ Não li o seu perfil', (reply && reply.error) || 'Recarregue a extensão e esta página', '#d32f2f');
+        fail('⚠️ Não li o seu perfil', (reply && reply.error) || 'Recarregue a extensão e esta página');
         return;
       }
       const form = h2ActiveForm();
       const job = readH2Job(document);
       if (!form || !job) {
-        setH2Button(btn, '⚠️ Não li os dados desta vaga', 'Recarregue a página (F5) e tente de novo', '#d32f2f');
+        fail('⚠️ Não li os dados desta vaga', 'Recarregue a página (F5) e tente de novo');
         return;
       }
-      const result = fillH2Fields(findH2Fields(form), buildH2Texts(job, reply.profile), overwrite);
-      if (result.missing) {
-        setH2Button(btn, `⚠️ ${result.missing} campo(s) não encontrado(s)`, 'Confira a tela antes do Next', '#b45309');
-      } else if (result.kept) {
-        btn.dataset.overwrite = 'yes';
-        setH2Button(btn, `${result.kept} campo(s) já tinham texto seu`, 'Clique de novo para substituir', '#b45309');
-      } else {
-        setH2Button(btn, '✅ Textos preenchidos', 'Revise e clique em Next');
-      }
+      const texts = buildH2Texts(job, reply.profile);
+      chrome.storage.local.get(['aiProvider'], (data) => {
+        if (data.aiProvider !== 'claude' && data.aiProvider !== 'gemini') {
+          finishH2Fill(btn, form, texts, overwrite, null);
+          return;
+        }
+        // Com a IA ligada, só a carta muda; estudos, experiência e redes continuam os do perfil
+        const jobKey = `${job.title}|${job.company}`;
+        if (h2AiLetters.has(jobKey)) {
+          texts.coverLetter = h2AiLetters.get(jobKey);
+          finishH2Fill(btn, form, texts, overwrite, { text: texts.coverLetter });
+          return;
+        }
+        setH2Button(btn, '✨ Escrevendo a carta com IA…', 'Leva alguns segundos');
+        requestH2Letter(job, (ai) => {
+          if (ai.text) {
+            h2AiLetters.set(jobKey, ai.text);
+            texts.coverLetter = ai.text;
+          }
+          finishH2Fill(btn, form, texts, overwrite, ai);
+        });
+      });
     } catch (e) {
       console.error('H2 Job Board: erro ao preencher', e);
-      setH2Button(btn, '⚠️ Erro ao montar os textos', 'Confira o arquivo perfil/h2-perfil.json', '#d32f2f');
+      fail('⚠️ Erro ao montar os textos', 'Confira o arquivo perfil/h2-perfil.json');
     }
   });
+}
+
+// done recebe { text }, { error } ou { disabled } (a IA foi desligada no popup entre um passo e outro)
+function requestH2Letter(job, done) {
+  const aiJob = { title: job.title, company: job.company, location: job.state, description: job.description };
+  try {
+    chrome.runtime.sendMessage({ type: 'aiWrite', kind: 'coverLetter', job: aiJob }, (reply) => {
+      if (chrome.runtime.lastError || !reply) return done({ error: 'a extensão não respondeu' });
+      done(reply);
+    });
+  } catch (e) {
+    done({ error: 'a extensão foi recarregada, aperte F5' });
+  }
+}
+
+// ai: null sem IA; senão a resposta dela ({ text } ou { error })
+function finishH2Fill(btn, form, texts, overwrite, ai) {
+  btn.dataset.busy = '';
+  try {
+    const result = fillH2Fields(findH2Fields(form), texts, overwrite);
+    if (result.missing) {
+      setH2Button(btn, `⚠️ ${result.missing} campo(s) não encontrado(s)`, 'Confira a tela antes do Next', '#b45309');
+    } else if (result.kept) {
+      btn.dataset.overwrite = 'yes';
+      setH2Button(btn, `${result.kept} campo(s) já tinham texto seu`, 'Clique de novo para substituir', '#b45309');
+    } else if (ai && ai.error) {
+      setH2Button(btn, `⚠️ IA falhou: ${ai.error}`, 'Carta padrão preenchida · revise e clique em Next', '#b45309');
+    } else if (ai && ai.text) {
+      setH2Button(btn, '✅ Textos preenchidos · carta da IA', 'Revise e clique em Next');
+    } else {
+      setH2Button(btn, '✅ Textos preenchidos', 'Revise e clique em Next');
+    }
+  } catch (e) {
+    console.error('H2 Job Board: erro ao preencher', e);
+    setH2Button(btn, '⚠️ Erro ao preencher os campos', 'Recarregue a página (F5) e tente de novo', '#d32f2f');
+  }
 }
 
 function checkH2Page() {

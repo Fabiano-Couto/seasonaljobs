@@ -198,10 +198,11 @@ function pickTemplate(profiles, job) {
   return keyword ? { keyword, template: profiles[keyword] } : null;
 }
 
-// Configurações do popup que mudam o e-mail gerado
-const EMAIL_SETTINGS = ['keywordProfiles', 'resumeLink', 'emailClient', 'gmailAccount'];
+// Configurações do popup que mudam o e-mail gerado (aiProvider: liga os textos com IA; a chave não passa por aqui)
+const EMAIL_SETTINGS = ['keywordProfiles', 'resumeLink', 'emailClient', 'gmailAccount', 'aiProvider'];
 
-function composeEmail(job, data) {
+// aiBody: corpo escrito pela IA; sem ele, o modelo da palavra-chave. O assunto é o mesmo nos dois casos.
+function composeEmail(job, data, aiBody) {
   const profiles = data.keywordProfiles || {};
   const resumeLink = data.resumeLink || '';
   let { jobTitle, companyName } = job;
@@ -213,9 +214,13 @@ function composeEmail(job, data) {
     if (jobTitle === 'Job Application') jobTitle = match.keyword;
   }
 
-  selectedTemplate = selectedTemplate.replace(/\[Job Title\]/gi, jobTitle);
-  selectedTemplate = selectedTemplate.replace(/\[Company\/Resort Name\]/gi, companyName);
-  selectedTemplate = selectedTemplate.replace(/\[Company Name\]/gi, companyName);
+  if (aiBody) {
+    selectedTemplate = aiBody;
+  } else {
+    selectedTemplate = selectedTemplate.replace(/\[Job Title\]/gi, jobTitle);
+    selectedTemplate = selectedTemplate.replace(/\[Company\/Resort Name\]/gi, companyName);
+    selectedTemplate = selectedTemplate.replace(/\[Company Name\]/gi, companyName);
+  }
 
   if (resumeLink) {
     selectedTemplate += `\n\nLink to my resume: ${resumeLink}`;
@@ -225,8 +230,8 @@ function composeEmail(job, data) {
 }
 
 // Gmail no Chrome é o padrão; "mailto" é o app de e-mail do Windows (Outlook), como era antes
-function buildEmailLink(job, data) {
-  const { to, subject, body } = composeEmail(job, data);
+function buildEmailLink(job, data, aiBody) {
+  const { to, subject, body } = composeEmail(job, data, aiBody);
 
   if (data.emailClient === 'mailto') {
     return { href: `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, newTab: false };
@@ -250,6 +255,92 @@ function applyEmailLink(btn, link) {
     btn.removeAttribute('target');
     btn.removeAttribute('rel');
   }
+}
+
+// ---------- Textos com IA (Claude ou Gemini, escolhido no popup) ----------
+
+function aiEnabled(data) {
+  return data.aiProvider === 'claude' || data.aiProvider === 'gemini';
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+}
+
+// Pede o corpo do e-mail ao service worker. done recebe { text }, { error } ou { disabled }.
+function requestAiEmail(job, done) {
+  const reloaded = { error: 'a extensão foi recarregada, aperte F5' };
+  // Extensão recarregada com a página aberta: este script ficou órfão e não fala mais com o service worker
+  if (!chrome.runtime || !chrome.runtime.id) return done(reloaded);
+  const aiJob = {
+    title: job.jobTitle === 'Job Application' ? '' : job.jobTitle,
+    company: job.companyName === 'the company' ? '' : job.companyName,
+    location: '',
+    description: job.bodyText
+  };
+  try {
+    chrome.runtime.sendMessage({ type: 'aiWrite', kind: 'email', job: aiJob }, (reply) => {
+      if (chrome.runtime.lastError || !reply) return done({ error: 'a extensão não respondeu' });
+      done(reply);
+    });
+  } catch (e) {
+    done(reloaded);
+  }
+}
+
+// Com a IA ligada o botão tem dois cliques: o 1º pede o texto e o 2º abre o e-mail. A IA leva alguns segundos e o
+// navegador não deixa abrir aba nova tanto tempo depois do clique. show(state, detail, link) desenha cada estado:
+// 'ready', 'writing', 'ai' (texto da IA), 'fallback' (IA falhou: modelo da palavra-chave) e 'template' (IA desligada).
+function setupAiButton(btn, job, data, show) {
+  btn.setAttribute('href', '#');
+  let busy = false;
+  const onClick = (e) => {
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    show('writing');
+    requestAiEmail(job, (reply) => {
+      btn.removeEventListener('click', onClick);
+      try {
+        const link = buildEmailLink(job, data, reply.text);
+        applyEmailLink(btn, link);
+        show(reply.text ? 'ai' : reply.error ? 'fallback' : 'template', reply.error || '', link);
+      } catch (err) {
+        console.error('Erro ao montar o e-mail com IA:', err);
+        btn.setAttribute('href', '#');
+        show('fallback', 'erro ao montar o e-mail');
+      }
+    });
+  };
+  btn.addEventListener('click', onClick);
+  show('ready');
+}
+
+function showFloatingAi(btn, state, detail, link) {
+  const opens = link && link.newTab ? 'Abre no Gmail' : 'Abre no app de e-mail';
+  const labels = {
+    ready: '✨ <b>Escrever com IA</b><br><small>Depois clique de novo para abrir o e-mail</small>',
+    writing: '✨ <b>Escrevendo com IA…</b><br><small>Leva alguns segundos</small>',
+    ai: `🚀 <b>Candidatar-se Agora</b><br><small>Texto da IA · ${opens}</small>`,
+    fallback: `🚀 <b>Candidatar-se Agora</b><br><small>IA falhou: ${escapeHtml(detail)} · texto padrão</small>`,
+    template: `🚀 <b>Candidatar-se Agora</b><br><small>${opens}</small>`
+  };
+  btn.innerHTML = labels[state];
+  btn.style.setProperty('background-color', state === 'fallback' ? '#b26a00' : '#2e8540', 'important');
+  btn.style.setProperty('opacity', state === 'writing' ? '0.8' : '1', 'important');
+}
+
+function showCardAi(btn, state, detail) {
+  const labels = {
+    ready: '✨ Escrever com IA',
+    writing: '✨ Escrevendo…',
+    ai: '🚀 Candidatar-se · IA',
+    fallback: '🚀 Candidatar-se · texto padrão',
+    template: '🚀 Candidatar-se'
+  };
+  btn.textContent = labels[state];
+  if (state === 'fallback') btn.title = `IA falhou: ${detail}`;
+  btn.style.setProperty('background-color', state === 'fallback' ? '#b26a00' : '#2e8540', 'important');
 }
 
 function createFloatingButton(key, html) {
@@ -301,9 +392,13 @@ function createApplyButton(job, jobKey) {
   chrome.storage.local.get(EMAIL_SETTINGS, (data) => {
     try {
       // Atualiza o botão existente
-      const link = buildEmailLink(job, data);
-      applyEmailLink(btn, link);
-      btn.innerHTML = `🚀 <b>Candidatar-se Agora</b><br><small>${link.newTab ? 'Abre no Gmail' : 'Abre no app de e-mail'}</small>`;
+      if (aiEnabled(data)) {
+        setupAiButton(btn, job, data, (state, detail, link) => showFloatingAi(btn, state, detail, link));
+      } else {
+        const link = buildEmailLink(job, data);
+        applyEmailLink(btn, link);
+        btn.innerHTML = `🚀 <b>Candidatar-se Agora</b><br><small>${link.newTab ? 'Abre no Gmail' : 'Abre no app de e-mail'}</small>`;
+      }
       enableButton(btn);
 
     } catch (e) {
@@ -367,7 +462,8 @@ function injectCardButton(opening) {
 
   chrome.storage.local.get(EMAIL_SETTINGS, (data) => {
     try {
-      applyEmailLink(btn, buildEmailLink(opening, data));
+      if (aiEnabled(data)) setupAiButton(btn, opening, data, (state, detail) => showCardAi(btn, state, detail));
+      else applyEmailLink(btn, buildEmailLink(opening, data));
     } catch (e) {
       console.error('Erro ao gerar e-mail da vaga do perfil:', e);
       btn.href = '#';

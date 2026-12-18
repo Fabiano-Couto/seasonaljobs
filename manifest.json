@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Seasonal Jobs Monitor",
-  "version": "1.4",
-  "description": "Monitora vagas no SeasonalJobs.dol.gov, na CoolWorks.com e no H2 Job Board, alerta o usuário rapidamente e preenche a candidatura no H2 Job Board.",
+  "version": "1.5",
+  "description": "Avisa vagas novas do SeasonalJobs, CoolWorks e H2 Job Board e escreve a candidatura, com IA (Claude ou Gemini) se quiser.",
   "permissions": [
     "storage",
     "alarms",
@@ -12,7 +12,9 @@
     "https://seasonaljobs.dol.gov/*",
     "https://api.seasonaljobs.dol.gov/*",
     "https://www.coolworks.com/*",
-    "https://www.h2jobboard.com/*"
+    "https://www.h2jobboard.com/*",
+    "https://api.anthropic.com/*",
+    "https://generativelanguage.googleapis.com/*"
   ],
   "icons": {
     "128": "icons/icon128.png"

@@ -41,6 +41,39 @@
       </div>
     </div>
 
+    <div class="section config-section" id="ai-section">
+      <label for="ai-provider" class="section-title">🤖 Textos com IA:</label>
+      <select id="ai-provider" class="full-input">
+        <option value="off">Desligado (usa os modelos de texto)</option>
+        <option value="claude">Claude (Anthropic)</option>
+        <option value="gemini">Gemini (Google)</option>
+      </select>
+      <div id="ai-settings" class="hidden">
+        <label for="ai-key" class="field-label">Chave da API do <span id="ai-provider-name"></span></label>
+        <div class="input-group">
+          <input type="password" id="ai-key" autocomplete="off" spellcheck="false" placeholder="Cole a chave e clique em Salvar">
+          <button id="ai-key-save" class="group-btn">Salvar</button>
+        </div>
+        <div class="ai-row">
+          <span id="ai-key-status" class="help-text"></span>
+          <button id="ai-key-clear" class="link-btn hidden">Apagar chave</button>
+        </div>
+        <label for="ai-model" class="field-label">Modelo</label>
+        <input type="text" id="ai-model" class="full-input" spellcheck="false" autocomplete="off">
+        <label for="resume-pdf" class="field-label">Currículo em PDF (até 4 MB)</label>
+        <input type="file" id="resume-pdf" accept="application/pdf,.pdf" class="full-input">
+        <div class="ai-row">
+          <span id="resume-pdf-status" class="help-text"></span>
+          <button id="resume-pdf-clear" class="link-btn hidden">Remover</button>
+        </div>
+        <div class="ai-row">
+          <button id="ai-test-btn" class="link-btn">Testar a chave</button>
+          <span id="ai-test-status" class="help-text"></span>
+        </div>
+        <p class="help-text">A IA escreve o e-mail da candidatura e a Cover Letter do H2 Job Board a partir da vaga e do seu currículo. A vaga e o currículo vão para o provedor escolhido, e cada texto é cobrado na sua conta dele.</p>
+      </div>
+    </div>
+
     <div class="section config-section">
       <label class="section-title">🔍 Vagas Monitoradas:</label>
       <div class="input-group">
@@ -95,5 +128,6 @@
     </div>
   </div>
   <script src="popup.js"></script>
+  <script src="ai-settings.js"></script>
 </body>
 </html>

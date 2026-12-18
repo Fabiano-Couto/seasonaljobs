@@ -442,3 +442,63 @@ body.jobs-view #new-jobs-list {
   color: #666;
   margin-top: 2px;
 }
+
+/* Textos com IA */
+.field-label {
+  display: block;
+  font-size: 12px;
+  color: #333;
+  margin: 8px 0 4px 0;
+}
+
+#ai-provider {
+  background: white;
+}
+
+#ai-key {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #ccc;
+  border-radius: 4px 0 0 4px;
+  font-size: 13px;
+}
+
+.group-btn {
+  padding: 8px 12px;
+  background-color: #005ea2;
+  color: white;
+  border: none;
+  border-radius: 0 4px 4px 0;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.group-btn:hover {
+  background-color: #1a4480;
+}
+
+#ai-settings .input-group {
+  margin-bottom: 4px;
+}
+
+.ai-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 18px;
+}
+
+.ai-row .help-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.help-text.ok {
+  color: #2e8540;
+}
+
+.help-text.error {
+  color: #d83933;
+}

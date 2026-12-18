@@ -3,3 +3,6 @@ historico_sessoes.md
 .claude/
 # Textos pessoais do candidato para o H2 Job Board (o repositório é público); o modelo é o h2-perfil.exemplo.json
 perfil/h2-perfil.json
+
+# Dependências de build ficam fora do Drive (scripts/build-vendor.mjs); esta linha só protege contra instalação por engano
+node_modules/
